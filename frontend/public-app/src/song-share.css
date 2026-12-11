@@ -1,0 +1,24 @@
+.song-card {
+  scroll-margin: 100px;
+}
+
+.song-card.shared-song {
+  border-color: #f5a1bc;
+  box-shadow: 0 0 0 2px #f5a1bc38, 0 0 28px #f5a1bc20;
+}
+
+.share-song-button {
+  border: 1px solid #f5a1bc55;
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: #f5a1bc12;
+  color: #f5c2d4;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.share-song-button:hover {
+  border-color: #f5a1bc;
+  background: #f5a1bc25;
+}

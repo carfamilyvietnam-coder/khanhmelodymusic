@@ -1,4 +1,5 @@
 import './style.css'
+import './song-share.css'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL
   || (import.meta.env.DEV ? 'http://127.0.0.1:8882/api' : 'https://api.khanhmelodymussic.com/api')
@@ -13,6 +14,7 @@ const state = {
   downloads: [],
   playingId: null,
   playingUrl: '',
+  sharedSongId: new URLSearchParams(window.location.search).get('song'),
   installPrompt: null,
   showInstallHelp: false,
   busy: false,
@@ -183,13 +185,15 @@ function renderSongCards() {
   return state.songs.map((song, index) => {
     const paid = Number(song.price) > 0
     const downloaded = state.downloads.includes(song.id)
-    return `<article class="song-card">
+    const shared = String(song.id) === state.sharedSongId
+    return `<article id="song-${escapeHtml(song.id)}" class="song-card${shared ? ' shared-song' : ''}">
       <div class="cover cover-${index % 5}"><span>♫</span><small>${escapeHtml((song.genre || 'MUSIC').toUpperCase())}</small></div>
       <div class="song-info"><h3>${escapeHtml(song.title)}</h3><p>${escapeHtml(song.artist)}</p>
         <div class="song-meta"><span>${escapeHtml(song.album || 'KhanhMelody')}</span><span>${paid ? money(PRICE) : 'Miễn phí'}</span></div>
       </div>
       <div class="song-actions">
         <button class="icon-button" data-action="play" data-id="${song.id}" aria-label="Nghe ${escapeHtml(song.title)}">${state.playingId === song.id ? 'Ⅱ' : '▶'}</button>
+        <button class="share-song-button" data-action="share-song" data-id="${song.id}" aria-label="Chia sẻ bài ${escapeHtml(song.title)}">↗ Chia sẻ</button>
         <button class="download-button" data-action="download" data-id="${song.id}">${downloaded ? 'Tải lại' : 'Tải bài hát'}</button>
       </div>
     </article>`
@@ -322,6 +326,51 @@ async function loadSongs() {
     stream_url: `${STREAM_PUBLIC_URL}${new URL(song.stream_url).pathname}`,
   }))
   renderPublic()
+  focusSharedSong()
+}
+
+function focusSharedSong() {
+  if (!state.sharedSongId) return
+  const song = state.songs.find((item) => String(item.id) === state.sharedSongId)
+  if (!song) {
+    state.sharedSongId = null
+    return
+  }
+  window.setTimeout(() => {
+    document.getElementById(`song-${song.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, 0)
+}
+
+async function shareSong(id) {
+  const song = state.songs.find((item) => String(item.id) === String(id))
+  if (!song) {
+    notify('Không tìm thấy bài hát để chia sẻ.')
+    return
+  }
+  const url = new URL(window.location.href)
+  url.searchParams.set('song', song.id)
+  url.hash = ''
+  const shareData = {
+    title: `${song.title} — KhanhMelody`,
+    text: `Nghe "${song.title}"${song.artist ? ` của ${song.artist}` : ''} trên KhanhMelody.`,
+    url: url.href,
+  }
+  if (navigator.share) {
+    try {
+      await navigator.share(shareData)
+      return
+    } catch (error) {
+      if (error.name === 'AbortError') return
+    }
+  }
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard API is unavailable')
+    await navigator.clipboard.writeText(`${shareData.text}\n${shareData.url}`)
+    notify('Đã sao chép liên kết bài hát để gửi cho bạn bè.')
+  } catch {
+    const copied = window.prompt('Sao chép liên kết bài hát để chia sẻ:', `${shareData.text}\n${shareData.url}`)
+    if (copied !== null) notify('Hãy gửi liên kết bài hát này cho bạn bè.')
+  }
 }
 
 async function loadAdminTab() {
@@ -581,6 +630,8 @@ async function handleClick(event) {
     }
   } else if (action === 'play') {
     await playSong(Number(button.dataset.id))
+  } else if (action === 'share-song') {
+    await shareSong(button.dataset.id)
   } else if (action === 'download') {
     openDownload(Number(button.dataset.id))
   } else if (action === 'logout') {
