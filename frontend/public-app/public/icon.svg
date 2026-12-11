@@ -1,8 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#101118"/>
-  <circle cx="256" cy="256" r="190" fill="#191a23" stroke="#a995ff" stroke-width="8"/>
-  <circle cx="256" cy="256" r="142" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="4"/>
-  <circle cx="256" cy="256" r="92" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="4"/>
-  <circle cx="256" cy="256" r="52" fill="#f5a1bc"/>
-  <text x="256" y="278" text-anchor="middle" fill="#17131e" font-family="Arial,sans-serif" font-size="54" font-weight="700">KM</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Khanh Melody">
+  <defs>
+    <linearGradient id="bg" x1="70" y1="40" x2="450" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff4fd8"/>
+      <stop offset="0.48" stop-color="#9b5cff"/>
+      <stop offset="1" stop-color="#5b36cc"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="20" stdDeviation="18" flood-color="#421d96" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#bg)" filter="url(#shadow)"/>
+  <circle cx="256" cy="256" r="194" fill="none" stroke="#fff" stroke-opacity="0.16" stroke-width="18"/>
+  <path d="M147 350V162h49v77l80-77h66l-99 94 105 94h-70l-82-76v76z" fill="#fff"/>
+  <path d="M314 105v149.5c-14-10-31-14-49-9-26 7-42 29-36 49 6 21 34 32 63 24 27-8 45-29 45-51V158l75-22v77c-13-8-29-11-45-7-26 7-42 29-36 49 6 21 34 32 63 24 27-8 45-29 45-51V97z" fill="#fff" fill-opacity="0.96" transform="translate(-6 16) scale(.82)"/>
+  <circle cx="362" cy="116" r="28" fill="#ffccef"/>
 </svg>

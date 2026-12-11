@@ -6,14 +6,20 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#101118",
-  "theme_color": "#11131b",
+  "background_color": "#5b36cc",
+  "theme_color": "#9b5cff",
   "icons": [
     {
-      "src": "/icon.svg",
-      "sizes": "192x192 512x512",
-      "type": "image/svg+xml",
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
