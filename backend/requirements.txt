@@ -16,3 +16,4 @@ flask-bcrypt==1.0.1
 qrcode==8.2
 pillow==13.0.0
 imageio-ffmpeg==0.6.0
+cryptography>=44,<47

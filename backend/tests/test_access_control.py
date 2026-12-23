@@ -165,6 +165,21 @@ class AccessControlTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 404)
 
+    def test_local_admin_shortcut_redirects_to_admin_ui(self):
+        response = self.client.get('/admin', base_url='http://127.0.0.1:8882')
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers['Location'], '/admin-ui/#/admin')
+
+    def test_local_admin_shortcut_is_hidden_from_remote_clients(self):
+        response = self.client.get(
+            '/admin',
+            base_url='http://127.0.0.1:8882',
+            environ_overrides={'REMOTE_ADDR': '203.0.113.10'},
+        )
+
+        self.assertEqual(response.status_code, 404)
+
     def test_local_admin_session_grants_full_admin_api_access(self):
         response = self.client.post(
             '/api/admin/local-session',

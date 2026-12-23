@@ -9,6 +9,8 @@ const STREAM_PUBLIC_URL = (import.meta.env.VITE_STREAM_PUBLIC_URL || 'https://pu
 const STREAM_CATALOG_URL = STREAM_PUBLIC_URL ? `${STREAM_PUBLIC_URL}/catalog/songs.json` : ''
 const PUBLIC_SITE_URL = 'https://khanhmelodymussic.com'
 const ADMIN_URL = '#/admin'
+const ADMIN_RETURN_URL = 'http://127.0.0.1:8882/admin'
+const showAdminReturnLink = new URLSearchParams(window.location.search).get('returnAdmin') === '1'
 const pathSongMatch = window.location.pathname.match(/^\/song\/(\d+)\/?$/)
 const PRICE = 50000
 const QR_URL = import.meta.env.VITE_PAYMENT_QR_IMAGE_URL
@@ -29,6 +31,10 @@ const state = {
   adminSessionLoading: false,
   adminTab: 'songs',
   adminSongs: [],
+  tiktokConnected: false,
+  tiktokUsername: '',
+  tiktokPosts: [],
+  tiktokActions: {},
   claims: [],
   customers: [],
   wallets: [],
@@ -89,6 +95,7 @@ function renderPublic() {
         <a class="brand" href="#/">Khanh<span>Melody</span></a>
         <nav class="top-actions">
           <a class="text-link" href="#catalog">Khám phá</a>
+          ${showAdminReturnLink ? `<a class="admin-link" href="${ADMIN_RETURN_URL}">Quay lại Admin</a>` : ''}
           <a class="shotcut-link" href="https://www.shotcut.org/download/" target="_blank" rel="noopener noreferrer">Cài đặt Shotcut</a>
           <button class="install-button" data-action="install-app">Cài đặt</button>
           <button class="quiet-button" data-action="exit-app" aria-label="Đóng ứng dụng">Thoát</button>
@@ -240,14 +247,14 @@ function renderAdmin() {
     root.innerHTML = `<main class="admin-login-wrap"><section class="login-card">
         <p class="eyebrow">KHU VỰC QUẢN TRỊ</p><h1>Đang kết nối máy chủ</h1>
         <p class="muted">Admin chỉ mở trên máy chủ khi backend hiện có đang chạy.</p>
-        <a class="back-link" href="${PUBLIC_SITE_URL}/">← Trở về trang công khai</a>
+        <a class="back-link" href="${PUBLIC_SITE_URL}/?returnAdmin=1">← Trở về trang công khai</a>
       </section><div id="toast" class="toast" role="status" hidden></div></main>`
     return
   }
   const tabNames = { songs: 'Bài hát', claims: 'Xác nhận tải', revenue: 'Doanh thu', wallets: 'Ví khách hàng', visits: 'Khách truy cập' }
   root.innerHTML = `<div class="admin-shell">
-    <header class="topbar"><a class="brand" href="${PUBLIC_SITE_URL}/">Khanh<span>Melody</span> <small>ADMIN</small></a>
-      <div class="top-actions"><a class="text-link" href="${PUBLIC_SITE_URL}/">Trang công khai</a></div>
+    <header class="topbar"><a class="brand" href="${PUBLIC_SITE_URL}/?returnAdmin=1">Khanh<span>Melody</span> <small>ADMIN</small></a>
+      <div class="top-actions"><a class="text-link" href="${PUBLIC_SITE_URL}/?returnAdmin=1">Trang công khai</a></div>
     </header>
     <main class="admin-main"><div class="admin-title"><div><p class="eyebrow">TRUNG TÂM QUẢN TRỊ</p><h1>Quản lý KhanhMelody</h1></div><button class="quiet-button" data-action="admin-refresh">Làm mới</button></div>
       <div class="admin-tabs">${Object.entries(tabNames).map(([id, name]) => `<button class="${state.adminTab === id ? 'selected' : ''}" data-action="admin-tab" data-tab="${id}">${name}</button>`).join('')}</div>
@@ -276,6 +283,15 @@ function renderAdminContent() {
 }
 
 function renderAdminSongs() {
+  const postBySong = new Map(state.tiktokPosts.map((post) => [Number(post.song_id), post]))
+  const tiktokStatus = (post) => ({
+    posted: 'Đã gửi riêng tư',
+    uploaded: 'TikTok đang xử lý',
+    processing: 'Đang tạo video',
+    converted: 'MP4 đã sẵn sàng',
+    downloaded: 'Đã tải MP4',
+    failed: 'Lần đăng trước thất bại',
+  }[post?.status] || 'Chưa đăng')
   return `<div class="admin-panel">
     <h2>Tải bài hát lên</h2>
     <form id="upload-form" class="upload-grid">
@@ -287,6 +303,31 @@ function renderAdminSongs() {
       <label class="file-field">Tệp âm thanh<input name="file" type="file" accept=".mp3,.wav,.ogg,.m4a,.flac,audio/*" required /></label>
       <button class="primary-button" type="submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Đang tải lên…' : 'Tải lên và đăng bài'}</button>
     </form>
+  </div>
+  <div class="admin-panel"><div class="panel-heading"><div><h2>Chuyển MP4 / TikTok</h2><p class="muted">Bước 1: chuyển bài hát sang video dọc. Bước 2: chọn một hành động rồi bấm Thực thi. Đăng TikTok luôn ở chế độ riêng tư.</p></div>
+    ${state.tiktokConnected
+      ? `<span class="badge">${state.tiktokUsername ? `@${escapeHtml(state.tiktokUsername)}` : 'Đã kết nối TikTok'}</span>`
+      : '<button class="quiet-button" data-action="tiktok-connect">Kết nối TikTok</button>'}
+  </div>
+    <div class="table-wrap"><table><thead><tr><th>Bài hát</th><th>Trạng thái</th><th>Chọn hành động</th><th>Thực thi</th></tr></thead><tbody>${state.adminSongs.map((song) => {
+      const post = postBySong.get(Number(song.id))
+      const needsConversion = !post || ['failed', 'downloaded'].includes(post.status)
+      const canChooseAction = post?.status === 'converted'
+      const action = state.tiktokActions[song.id] || ''
+      const alreadyPosted = post && ['posted', 'uploaded', 'processing'].includes(post.status)
+      return `<tr>
+        <td>${escapeHtml(song.title)} — ${escapeHtml(song.artist)}</td>
+        <td title="${escapeHtml(post?.error_message || '')}">${tiktokStatus(post)}${alreadyPosted ? `<br><button class="quiet-button" data-action="tiktok-status" data-id="${post.id}">Kiểm tra</button>` : ''}</td>
+        <td>${needsConversion
+          ? `<button class="quiet-button" data-action="tiktok-convert" data-id="${song.id}" ${state.busy ? 'disabled' : ''}>Chuyển sang MP4</button>`
+          : canChooseAction ? `<label><input type="radio" name="tiktok-action-${song.id}" value="tiktok" data-song-id="${song.id}" ${action === 'tiktok' ? 'checked' : ''}> Đăng lên TikTok</label>
+            <label><input type="radio" name="tiktok-action-${song.id}" value="download" data-song-id="${song.id}" ${action === 'download' ? 'checked' : ''}> Tải về thiết bị</label>`
+            : alreadyPosted ? 'Không đăng trùng' : '—'}</td>
+        <td>${canChooseAction
+          ? `<button class="primary-button" data-action="tiktok-execute" data-id="${song.id}" ${state.busy || !action ? 'disabled' : ''}>Thực thi</button>`
+          : '—'}</td>
+      </tr>`
+    }).join('')}</tbody></table></div>
   </div>
   <div class="admin-panel"><h2>Danh sách bài hát (${state.adminSongs.length})</h2>
     ${state.adminSongs.length ? `<div class="table-wrap"><table><thead><tr><th>Bài hát</th><th>Ca sĩ</th><th>Giá</th><th>Lượt nghe</th><th>Lượt tải</th><th></th></tr></thead><tbody>${state.adminSongs.map((song) => `<tr><td>${escapeHtml(song.title)}</td><td>${escapeHtml(song.artist)}</td><td>${Number(song.price) ? money(PRICE) : 'Miễn phí'}</td><td>${Number(song.play_count || 0).toLocaleString('vi-VN')}</td><td>${Number(song.download_count || 0).toLocaleString('vi-VN')}</td><td><button class="danger-button" data-action="delete-song" data-id="${song.id}">Xóa</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Chưa có bài hát. Tải bài đầu tiên bằng biểu mẫu phía trên.</p>'}
@@ -436,7 +477,14 @@ async function loadAdminTab() {
   if (!isLocalAdminHost || !state.adminUnlocked || !state.adminToken) return
   try {
     if (state.adminTab === 'songs') {
-      state.adminSongs = await request('/admin/songs', {}, state.adminToken)
+      const [songs, tiktok] = await Promise.all([
+        request('/admin/songs', {}, state.adminToken),
+        request('/admin/tiktok/status', {}, state.adminToken),
+      ])
+      state.adminSongs = songs
+      state.tiktokConnected = tiktok.connected
+      state.tiktokUsername = tiktok.username || ''
+      state.tiktokPosts = tiktok.posts || []
     } else if (state.adminTab === 'claims') {
       const data = await request('/admin/guest-downloads', {}, state.adminToken)
       state.claims = data.claims
@@ -630,6 +678,82 @@ async function handleClick(event) {
     window.setTimeout(() => {
       if (!window.closed) notify('Trình duyệt không cho phép trang web tự đóng. Hãy đóng tab này để thoát.')
     }, 100)
+  } else if (action === 'tiktok-connect') {
+    try {
+      const data = await request('/admin/tiktok/connect', {}, state.adminToken)
+      window.location.assign(data.authorization_url)
+    } catch (error) {
+      notify(error.message)
+    }
+  } else if (action === 'tiktok-convert') {
+    const song = state.adminSongs.find((item) => item.id === Number(button.dataset.id))
+    if (!song) return
+    state.busy = true
+    renderAdmin()
+    try {
+      const result = await request(`/admin/tiktok/songs/${song.id}/convert`, { method: 'POST' }, state.adminToken)
+      await loadAdminTab()
+      notify(result.duplicate ? 'Đã có video hoặc bài đăng cùng tệp; không chuyển trùng.' : 'Đã chuyển bài hát sang MP4. Hãy chọn Đăng lên TikTok hoặc Tải về thiết bị, rồi bấm Thực thi.')
+    } catch (error) {
+      state.busy = false
+      await loadAdminTab()
+      notify(error.message)
+    }
+  } else if (action === 'tiktok-execute') {
+    const song = state.adminSongs.find((item) => item.id === Number(button.dataset.id))
+    if (!song) return
+    const selectedAction = state.tiktokActions[song.id]
+    if (!['tiktok', 'download'].includes(selectedAction)) {
+      notify('Hãy chọn Đăng lên TikTok hoặc Tải về thiết bị trước.')
+      return
+    }
+    if (selectedAction === 'tiktok' && !state.tiktokConnected) {
+      notify('Hãy kết nối tài khoản TikTok trước khi đăng.')
+      return
+    }
+    if (selectedAction === 'tiktok' && !window.confirm(`Xác nhận gửi "${song.title}" lên ${state.tiktokUsername ? `@${state.tiktokUsername}` : 'tài khoản TikTok đã kết nối'} ở chế độ RIÊNG TƯ?`)) return
+    state.busy = true
+    renderAdmin()
+    try {
+      if (selectedAction === 'tiktok') {
+        await request(`/admin/tiktok/songs/${song.id}/publish`, { method: 'POST' }, state.adminToken)
+        await loadAdminTab()
+        notify('Đã gửi video tới TikTok ở chế độ riêng tư. Hãy kiểm tra trạng thái và duyệt trong TikTok.')
+      } else {
+        const post = state.tiktokPosts.find((item) => Number(item.song_id) === Number(song.id))
+        if (!post) throw new Error('Không tìm thấy video MP4 đã chuyển. Hãy chuyển bài hát lại.')
+        const response = await fetch(`${API_BASE}/admin/tiktok/posts/${post.id}/download`, {
+          headers: { Authorization: `Bearer ${state.adminToken}` },
+        })
+        if (!response.ok) {
+          const data = await response.json().catch(() => null)
+          throw new Error(data?.error || `Không thể tải MP4 (HTTP ${response.status}).`)
+        }
+        const blob = await response.blob()
+        const objectUrl = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = objectUrl
+        link.download = `${song.title}.mp4`
+        document.body.append(link)
+        link.click()
+        link.remove()
+        URL.revokeObjectURL(objectUrl)
+        await loadAdminTab()
+        notify('Đã tải video MP4 về thiết bị.')
+      }
+    } catch (error) {
+      state.busy = false
+      await loadAdminTab()
+      notify(error.message)
+    }
+  } else if (action === 'tiktok-status') {
+    try {
+      await request(`/admin/tiktok/posts/${button.dataset.id}/status`, { method: 'POST' }, state.adminToken)
+      await loadAdminTab()
+      notify('Đã cập nhật trạng thái TikTok.')
+    } catch (error) {
+      notify(error.message)
+    }
   } else if (action === 'refresh') {
     try { await loadSongs() } catch (error) { notify(error.message) }
   } else if (action === 'share') {
@@ -762,6 +886,13 @@ function isAdminRoute() {
 
 root.addEventListener('click', (event) => { handleClick(event) })
 root.addEventListener('submit', (event) => { handleSubmit(event) })
+root.addEventListener('change', (event) => {
+  const radio = event.target.closest('input[type="radio"][data-song-id]')
+  if (!radio) return
+  state.tiktokActions[radio.dataset.songId] = radio.value
+  const executeButton = root.querySelector(`[data-action="tiktok-execute"][data-id="${radio.dataset.songId}"]`)
+  if (executeButton) executeButton.disabled = state.busy || !radio.value
+})
 window.addEventListener('hashchange', route)
 window.addEventListener('beforeinstallprompt', (event) => {
   event.preventDefault()

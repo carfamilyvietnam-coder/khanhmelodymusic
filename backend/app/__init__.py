@@ -2,7 +2,7 @@ from hmac import compare_digest
 
 from pathlib import Path
 
-from flask import Flask, abort, request, send_from_directory
+from flask import Flask, abort, redirect, request, send_from_directory
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from flask_migrate import Migrate
@@ -84,6 +84,7 @@ def create_app(config_name='production'):
     from app.routes.wallets import wallets_bp
     from app.routes.upload import upload_bp
     from app.routes.visits import visits_bp
+    from app.routes.tiktok import cleanup_expired_videos, tiktok_bp
 
     app.register_blueprint(auth_bp, url_prefix='/api')
     app.register_blueprint(songs_bp, url_prefix='/api')
@@ -92,12 +93,29 @@ def create_app(config_name='production'):
     app.register_blueprint(wallets_bp, url_prefix='/api/admin')
     app.register_blueprint(upload_bp, url_prefix='/api')
     app.register_blueprint(visits_bp, url_prefix='/api')
+    app.register_blueprint(tiktok_bp, url_prefix='/api/admin/tiktok')
+
+    @app.cli.command('cleanup-tiktok-videos')
+    def cleanup_tiktok_videos_command():
+        removed = cleanup_expired_videos()
+        app.logger.info('Removed %s expired TikTok MP4 files.', removed)
 
     from app.models.site_visit import SiteVisit
+    from app.models.tiktok import TikTokAccount, TikTokPost
     with app.app_context():
         SiteVisit.__table__.create(bind=db.engine, checkfirst=True)
+        TikTokAccount.__table__.create(bind=db.engine, checkfirst=True)
+        TikTokPost.__table__.create(bind=db.engine, checkfirst=True)
 
     admin_dist = Path(__file__).resolve().parents[2] / 'frontend' / 'admin' / 'dist'
+
+    @app.get('/admin')
+    @app.get('/admin/')
+    def redirect_local_admin():
+        from app.security import is_local_server_request
+        if not is_local_server_request():
+            abort(404)
+        return redirect('/admin-ui/#/admin', code=302)
 
     @app.get('/admin-ui/')
     def serve_local_admin():

@@ -37,6 +37,7 @@ Yêu cầu tải của khách được lưu cùng số điện thoại để Adm
 - **RESTful API**: Thiết kế API RESTful chuẩn
 - **PostgreSQL Database**: Cơ sở dữ liệu quan hệ mạnh mẽ
 - **Cloudflare R2 Integration**: Lưu trữ file trên R2
+- **TikTok Content Posting API**: Admin tạo video dọc từ bài hát, chống đăng trùng theo SHA-256, đăng riêng tư và tự dọn MP4 sau 24 giờ (cần cấu hình ứng dụng TikTok trước; xem [hướng dẫn tích hợp](README_TIKTOK.md))
 - **CORS Support**: Hỗ trợ cross-origin requests
 - **Database Migrations**: Quản lý schema với Flask-Migrate
 
