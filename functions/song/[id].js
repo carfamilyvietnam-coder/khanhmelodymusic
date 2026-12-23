@@ -7,12 +7,13 @@ function songPage(song) {
   const canonicalUrl = `${SITE_URL}/song/${id}`
   const title = `${song.title || 'Bài hát'} — ${song.artist || 'KhanhMelody'} | KhanhMelody`
   const description = songDescription(song)
-  const imageUrl = `${SITE_URL}/icon-512.png`
+  const imageUrl = `${SITE_URL}/social-preview.png`
   const schema = JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'MusicRecording',
     name: song.title || 'Bài hát',
     url: canonicalUrl,
+    image: imageUrl,
     description,
     inLanguage: 'vi',
   }).replace(/</g, '\\u003c')
@@ -35,11 +36,16 @@ function songPage(song) {
     <meta property="og:description" content="${escapeHtml(description)}">
     <meta property="og:url" content="${canonicalUrl}">
     <meta property="og:image" content="${imageUrl}">
-    <meta property="og:image:alt" content="KhanhMelody — ${escapeHtml(song.title || 'bài hát')}">
+    <meta property="og:image:secure_url" content="${imageUrl}">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Logo KhanhMelody đầy đủ — ${escapeHtml(song.title || 'bài hát')}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="${escapeHtml(title)}">
     <meta name="twitter:description" content="${escapeHtml(description)}">
     <meta name="twitter:image" content="${imageUrl}">
+    <meta name="twitter:image:alt" content="Logo KhanhMelody đầy đủ — ${escapeHtml(song.title || 'bài hát')}">
     <title>${escapeHtml(title)}</title>
     <script type="application/ld+json">${schema}</script>
     <style>
@@ -61,11 +67,22 @@ function songPage(song) {
         <h1>${escapeHtml(song.title || 'Bài hát')}</h1>
         <p class="artist">${escapeHtml(song.artist || 'Nghệ sĩ')}</p>
         <div class="details">${album}<p>Nghe bài hát trực tuyến trên KhanhMelody. Mở danh sách nhạc để phát bài hát trên thiết bị của bạn.</p></div>
-        <a class="button" href="${SITE_URL}/?song=${id}#catalog">Nghe bài hát</a>
+        <a class="button" href="${SITE_URL}/?song=${id}&amp;autoplay=1#catalog">Nghe bài hát</a>
         <p><a href="${SITE_URL}/">Khám phá thêm bài hát trên KhanhMelody</a></p>
       </article>
       <footer>KhanhMelody — nghe nhạc trực tuyến và khám phá bài hát.</footer>
     </main>
+    <script>
+      const params = new URLSearchParams(window.location.search)
+      const isCrawler = /bot|crawler|spider|preview|facebookexternalhit|twitterbot/i.test(navigator.userAgent)
+      if (params.get('autoplay') === '1' && !isCrawler) {
+        const target = new URL('/', window.location.origin)
+        target.searchParams.set('song', '${id}')
+        target.searchParams.set('autoplay', '1')
+        target.hash = 'catalog'
+        window.location.replace(target.href)
+      }
+    </script>
   </body>
 </html>`
 }

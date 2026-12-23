@@ -7,6 +7,7 @@ const API_BASE = isLocalAdminHost
   : (import.meta.env.VITE_API_BASE_URL || 'https://api.khanhmelodymussic.com/api')
 const STREAM_PUBLIC_URL = (import.meta.env.VITE_STREAM_PUBLIC_URL || 'https://pub-914b2d328ae64b248b1057dc9e8aad33.r2.dev').replace(/\/+$/, '')
 const STREAM_CATALOG_URL = STREAM_PUBLIC_URL ? `${STREAM_PUBLIC_URL}/catalog/songs.json` : ''
+const PUBLIC_SITE_URL = 'https://khanhmelodymussic.com'
 const ADMIN_URL = '#/admin'
 const pathSongMatch = window.location.pathname.match(/^\/song\/(\d+)\/?$/)
 const PRICE = 50000
@@ -19,6 +20,7 @@ const state = {
   playingId: null,
   playingUrl: '',
   sharedSongId: pathSongMatch?.[1] || new URLSearchParams(window.location.search).get('song'),
+  autoplayRequested: new URLSearchParams(window.location.search).get('autoplay') === '1',
   installPrompt: null,
   showInstallHelp: false,
   busy: false,
@@ -149,7 +151,7 @@ async function attachAudioPlayer() {
     console.error('Could not load HLS playback support.', error)
     if (audio.canPlayType('application/vnd.apple.mpegurl')) {
       audio.src = streamUrl
-      audio.play().catch(() => {})
+      audio.play().catch(() => notify('Trình duyệt đã chặn tự động phát. Chạm nút phát để nghe bài hát.'))
     } else {
       notify('Không thể tải bộ giải mã HLS để phát nhạc.')
     }
@@ -165,11 +167,11 @@ async function attachAudioPlayer() {
     activeHls.loadSource(streamUrl)
     activeHls.attachMedia(audio)
     activeHls.on(Hls.Events.MANIFEST_PARSED, () => {
-      audio.play().catch(() => {})
+      audio.play().catch(() => notify('Trình duyệt đã chặn tự động phát. Chạm nút phát để nghe bài hát.'))
     })
   } else if (audio.canPlayType('application/vnd.apple.mpegurl')) {
     audio.src = streamUrl
-    audio.play().catch(() => {})
+    audio.play().catch(() => notify('Trình duyệt đã chặn tự động phát. Chạm nút phát để nghe bài hát.'))
   } else {
     notify('Trình duyệt này không hỗ trợ phát HLS.')
   }
@@ -391,6 +393,10 @@ function focusSharedSong() {
   }
   window.setTimeout(() => {
     document.getElementById(`song-${song.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    if (state.autoplayRequested) {
+      state.autoplayRequested = false
+      playSong(Number(song.id))
+    }
   }, 0)
 }
 
@@ -400,7 +406,8 @@ async function shareSong(id) {
     notify('Không tìm thấy bài hát để chia sẻ.')
     return
   }
-  const url = new URL(`/song/${encodeURIComponent(song.id)}`, window.location.origin)
+  const url = new URL(`/song/${encodeURIComponent(song.id)}`, PUBLIC_SITE_URL)
+  url.searchParams.set('autoplay', '1')
   const shareData = {
     title: `${song.title} — KhanhMelody`,
     text: `Nghe "${song.title}"${song.artist ? ` của ${song.artist}` : ''} trên KhanhMelody.`,
