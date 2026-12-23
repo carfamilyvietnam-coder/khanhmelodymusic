@@ -67,6 +67,21 @@ def get_public_songs():
     return jsonify([song.to_dict() for song in Song.query.order_by(Song.created_at.desc()).all()]), 200
 
 
+@songs_bp.route('/public/catalog', methods=['GET'])
+def get_public_catalog():
+    catalog = []
+    try:
+        for song in Song.query.order_by(Song.created_at.desc()).all():
+            item = song.to_dict()
+            item.pop('audio_url', None)
+            item['stream_url'] = playlist_url(song.audio_url)
+            catalog.append(item)
+    except (RuntimeError, ValueError):
+        current_app.logger.exception('Could not build the public song catalog')
+        return jsonify({'error': 'Song catalog is unavailable'}), 503
+    return jsonify(catalog), 200
+
+
 @songs_bp.route('/public/songs/<int:song_id>/stream', methods=['GET'])
 def stream_public_song(song_id):
     song = db.session.get(Song, song_id)

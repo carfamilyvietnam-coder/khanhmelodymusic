@@ -16,12 +16,15 @@ class Config:
         'http://localhost:3000',
         'http://localhost:5173',
         'http://localhost:5174',
+        'null',
     ]
     CORS_ORIGINS = [
         origin.strip()
         for origin in os.getenv('CORS_ORIGINS', ','.join(DEFAULT_CORS_ORIGINS)).split(',')
         if origin.strip()
     ]
+    if 'null' not in CORS_ORIGINS:
+        CORS_ORIGINS.append('null')
     R2_BUCKET_NAME = os.getenv('R2_BUCKET_NAME', 'khanhmelody')
     R2_ACCOUNT_ID = os.getenv('R2_ACCOUNT_ID')
     R2_ACCESS_KEY_ID = os.getenv('R2_ACCESS_KEY_ID')

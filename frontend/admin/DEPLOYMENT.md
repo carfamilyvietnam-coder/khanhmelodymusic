@@ -1,6 +1,6 @@
 # KhanhMelody Pages deployment
 
-The Cloudflare Pages project `khanhmelody-admin` currently serves both the public site and the Admin console. The public catalog opens by default; Admin sign-in is at `#/admin`.
+The Cloudflare Pages project `khanhmelody-admin` serves the public customer site. Its Admin link opens `http://127.0.0.1:8882/admin-ui/`; this reaches the Admin page only when clicked in a browser running on the server. Customer machines cannot reach the server's localhost Admin page. No Admin password or separate service is required.
 
 - **Pages project:** `khanhmelody-admin`
 - **Production URL:** `https://khanhmelodymussic.com`
@@ -11,6 +11,6 @@ The Cloudflare Pages project `khanhmelody-admin` currently serves both the publi
 
 The root `build:admin` command builds the clean app in `frontend/public-app` into the existing output directory. The old Admin source remains in `frontend/admin/src` as a rollback copy.
 
-The API is served by the backend through Cloudflare Tunnel at `https://api.khanhmelodymussic.com/api`; do not open port 8882 to the Internet or configure router port forwarding.
+Build and deploy as usual. The existing backend serves the Admin page on localhost and issues an Admin session only to local requests. Listening reads the catalog and audio directly from R2.
 
-Keep database, JWT, and Cloudflare R2 credentials only in the backend environment. Never put secrets in frontend `VITE_*` variables, because Vite embeds those variables in public JavaScript.
+Admin management and paid-download submissions use the backend API through Cloudflare Tunnel at `https://api.khanhmelodymussic.com/api`; do not open port 8882 to the Internet or configure router port forwarding. Keep database, JWT, and R2 credentials only in the backend environment. Never put those credentials in frontend `VITE_*` variables, because Vite embeds them in public JavaScript.

@@ -5,9 +5,28 @@ from flask_jwt_extended import create_access_token, jwt_required
 from app import db
 from app.models.user import User
 from app.models.wallet import Wallet
-from app.security import current_user
+from app.security import current_user, is_local_server_request
 
 auth_bp = Blueprint('auth', __name__)
+
+
+@auth_bp.route('/admin/local-session', methods=['POST'])
+def admin_local_session():
+    if not is_local_server_request():
+        return jsonify({'error': 'Admin is available only on the server'}), 403
+
+    admin = User.query.filter_by(role='admin', is_active=True).order_by(User.id).first()
+    if not admin:
+        current_app.logger.error('Local Admin session requested but no active Admin account exists')
+        return jsonify({'error': 'Không tìm thấy tài khoản Admin đang hoạt động.'}), 503
+
+    access_token = create_access_token(
+        identity=str(admin.id),
+        expires_delta=False,
+        additional_claims={'role': admin.role},
+    )
+    return jsonify({'access_token': access_token}), 200
+
 
 @auth_bp.route('/login', methods=['POST'])
 def login():
@@ -22,6 +41,8 @@ def login():
         return jsonify({'error': 'Invalid credentials'}), 401
     if not user.is_active:
         return jsonify({'error': 'Account is deactivated'}), 403
+    if user.role == 'admin' and not is_local_server_request():
+        return jsonify({'error': 'Admin password login is available only on the server'}), 403
 
     access_token = create_access_token(
         identity=str(user.id),
@@ -79,6 +100,8 @@ def get_current_user():
     user = current_user()
     if not user:
         return jsonify({'error': 'User not found'}), 404
+    if user.role == 'admin' and not is_local_server_request():
+        return jsonify({'error': 'Admin access is available only on the server'}), 403
     return jsonify(user.to_dict()), 200
 
 
@@ -88,6 +111,8 @@ def change_password():
     user = current_user()
     if not user:
         return jsonify({'error': 'Active account required'}), 401
+    if user.role == 'admin' and not is_local_server_request():
+        return jsonify({'error': 'Admin access is available only on the server'}), 403
 
     data = request.get_json(silent=True) or {}
     current_password = data.get('current_password')

@@ -1,59 +1,37 @@
-# KhanhMelody - Trình phát nhạc
+# KhanhMelody
 
-Trình phát nhạc đơn giản và hiện đại được xây dựng bằng Python với giao diện Tkinter và pygame.
+Repo chính duy nhất để quản lý website `khanhmelodymussic.com` và backend API.
 
-## Tính năng
+## Cấu trúc
 
-- 🎵 Phát các định dạng nhạc phổ biến (MP3, WAV, OGG, M4A)
-- 📂 Thêm nhiều file nhạc cùng lúc
-- ⏮⏭ Chuyển bài trước/tiếp theo
-- ⏸ Tạm dừng và tiếp tục phát
-- 🗑 Xóa danh sách phát
-- 🎨 Giao diện đẹp mắt với màu sắc hiện đại
-- 📊 Hiển thị trạng thái phát nhạc
+- `frontend/public-app/`: website công khai và màn hình Admin khóa đơn giản (`/#/admin`); nghe nhạc trực tiếp từ R2, không cần backend/API.
+- `frontend/admin/`: mã Admin cũ để tham khảo/khôi phục; lệnh build hiện tại không dùng thư mục nguồn này.
+- `frontend/member/`: frontend thành viên riêng.
+- `backend/`: Flask API, xác thực Admin, cơ sở dữ liệu và tích hợp Cloudflare R2.
+- `D:\KhanhMelody-v2`: bản frontend độc lập cũ ở ngoài repo; các chức năng hiện có của nó đã nằm trong `frontend/public-app/`. Không cần chép đè hoặc build từ thư mục này.
 
-## Cài đặt
+Các bản `backup`, `archive`, gói triển khai và bản build cũ trên ổ D: được giữ nguyên, không phải nguồn để chỉnh sửa hay build website.
 
-### Yêu cầu
+## Phát triển frontend chính
 
-- Python 3.7 trở lên
-- pip
-
-### Cài đặt dependencies
-
-```bash
-pip install -r requirements.txt
+```powershell
+cd frontend/public-app
+npm ci
+npm run dev
 ```
 
-## Chạy ứng dụng
+## Build website/Admin
 
-```bash
-python src/main.py
+Từ thư mục gốc repo:
+
+```powershell
+npm run build:admin
 ```
 
-## Hướng dẫn sử dụng
+Lệnh này build `frontend/public-app/` vào `frontend/admin/dist/` theo cấu hình triển khai Cloudflare Pages.
 
-1. **Thêm nhạc**: Nhấn nút "📂 Thêm nhạc" và chọn file nhạc từ máy tính
-2. **Phát nhạc**: Chọn bài hát trong danh sách và nhấn "▶ Phát"
-3. **Điều khiển**: Sử dụng các nút để tạm dừng, dừng, chuyển bài
-4. **Xóa danh sách**: Nhấn "🗑 Xóa hết" để xóa toàn bộ danh sách phát
+Trang công khai dành cho khách nghe nhạc và tải nhạc trả phí. Khi mở giao diện Admin trên chính máy chủ qua localhost, phiên quản trị được cấp không cần mật khẩu; thiết bị khác phải đăng nhập bằng tài khoản Admin. Backend hiện có lưu nội dung dùng chung để khách thấy bài mới. Admin có báo cáo lượt khách hôm nay, lũy kế tuần/tháng/năm và lịch sử 30 ngày.
 
-## Cấu trúc dự án
+## Backend
 
-```
-khanhmelody/
-├── src/
-│   ├── main.py          # File chính của ứng dụng
-│   └── __pycache__/     # Cache Python
-├── .idea/               # Cấu hình IDE
-├── requirements.txt     # Dependencies
-└── README.md           # Tài liệu dự án
-```
-
-## Tác giả
-
-Thiết kế và lập trình bởi Trần Xuân Khánh
-
-## License
-
-MIT License
+Xem `backend/README.md` để cài đặt, cấu hình môi trường và chạy Flask API. Không đưa thông tin bí mật trong `.env` lên Git.

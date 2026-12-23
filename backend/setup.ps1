@@ -89,7 +89,7 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "  Setup Completed Successfully!" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "No default account is created. Configure INITIAL_ADMIN_USERNAME, INITIAL_ADMIN_EMAIL, and INITIAL_ADMIN_PASSWORD in .env before initialization to create the first administrator." -ForegroundColor Yellow
+Write-Host "No default account is created. Configure INITIAL_ADMIN_USERNAME, INITIAL_ADMIN_EMAIL, and INITIAL_ADMIN_PASSWORD in .env before initialization to create an administrator that can sign in remotely. Use a password of 16-72 characters. Localhost Admin access does not require a password." -ForegroundColor Yellow
 Write-Host ""
 Write-Host "To start the backend server, run:" -ForegroundColor Yellow
 Write-Host "  .\start_backend.ps1" -ForegroundColor Cyan

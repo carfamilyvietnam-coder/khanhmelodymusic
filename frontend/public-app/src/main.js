@@ -1,10 +1,13 @@
 import './style.css'
 import './song-share.css'
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL
-  || (import.meta.env.DEV ? 'http://127.0.0.1:8882/api' : 'https://api.khanhmelodymussic.com/api')
+const isLocalAdminHost = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+const API_BASE = isLocalAdminHost
+  ? 'http://127.0.0.1:8882/api'
+  : (import.meta.env.VITE_API_BASE_URL || 'https://api.khanhmelodymussic.com/api')
 const STREAM_PUBLIC_URL = (import.meta.env.VITE_STREAM_PUBLIC_URL || 'https://pub-914b2d328ae64b248b1057dc9e8aad33.r2.dev').replace(/\/+$/, '')
 const STREAM_CATALOG_URL = STREAM_PUBLIC_URL ? `${STREAM_PUBLIC_URL}/catalog/songs.json` : ''
+const ADMIN_URL = '#/admin'
 const PRICE = 50000
 const QR_URL = import.meta.env.VITE_PAYMENT_QR_IMAGE_URL
   || 'https://img.vietqr.io/image/vib-197019779-compact2.png?amount=50000&addInfo=KhanhMelody+Tai+nhac'
@@ -18,14 +21,16 @@ const state = {
   installPrompt: null,
   showInstallHelp: false,
   busy: false,
-  adminToken: sessionStorage.getItem('khanhmelody-admin-token') || '',
-  showPasswordForm: false,
+  adminUnlocked: false,
+  adminToken: '',
+  adminSessionLoading: false,
   adminTab: 'songs',
   adminSongs: [],
   claims: [],
   customers: [],
   wallets: [],
   revenue: null,
+  visitSummary: null,
   toast: '',
 }
 
@@ -83,7 +88,7 @@ function renderPublic() {
           <a class="text-link" href="#catalog">Khám phá</a>
           <a class="shotcut-link" href="https://www.shotcut.org/download/" target="_blank" rel="noopener noreferrer">Cài đặt Shotcut</a>
           <button class="install-button" data-action="install-app">Cài đặt</button>
-          <a class="admin-link" href="#/admin">Quản trị</a>
+          ${isLocalAdminHost ? `<a class="admin-link" href="${ADMIN_URL}">Quản trị</a>` : ''}
         </nav>
       </header>
       <main>
@@ -180,16 +185,15 @@ function renderInstallHelp() {
 
 function renderSongCards() {
   if (!state.songs.length) {
-    return `<div class="empty-state"><div class="empty-icon">♫</div><h3>Chưa có bài hát</h3><p>Bài hát sẽ xuất hiện tại đây sau khi Admin tải lên.</p><a href="#/admin">Đăng nhập quản trị</a></div>`
+    return `<div class="empty-state"><div class="empty-icon">♫</div><h3>Chưa có bài hát</h3><p>Bài hát sẽ xuất hiện khi danh sách nhạc được cập nhật.</p></div>`
   }
   return state.songs.map((song, index) => {
-    const paid = Number(song.price) > 0
     const downloaded = state.downloads.includes(song.id)
     const shared = String(song.id) === state.sharedSongId
     return `<article id="song-${escapeHtml(song.id)}" class="song-card${shared ? ' shared-song' : ''}">
       <div class="cover cover-${index % 5}"><span>♫</span><small>${escapeHtml((song.genre || 'MUSIC').toUpperCase())}</small></div>
       <div class="song-info"><h3>${escapeHtml(song.title)}</h3><p>${escapeHtml(song.artist)}</p>
-        <div class="song-meta"><span>${escapeHtml(song.album || 'KhanhMelody')}</span><span>${paid ? money(PRICE) : 'Miễn phí'}</span></div>
+        <div class="song-meta"><span>${escapeHtml(song.album || 'KhanhMelody')}</span></div>
       </div>
       <div class="song-actions">
         <button class="icon-button" data-action="play" data-id="${song.id}" aria-label="Nghe ${escapeHtml(song.title)}">${state.playingId === song.id ? 'Ⅱ' : '▶'}</button>
@@ -207,9 +211,8 @@ function renderPaymentModal() {
     <form id="payment-form" class="payment-card">
       <button type="button" class="modal-close" data-action="close-payment" aria-label="Đóng">×</button>
       <p class="eyebrow">TẢI BÀI HÁT</p><h2>${escapeHtml(song.title)}</h2><p class="muted">${escapeHtml(song.artist)}</p>
-      <div class="price-line"><span>Số tiền chuyển khoản</span><strong>${money(PRICE)}</strong></div>
-      <img class="qr-image" src="${escapeHtml(QR_URL)}" alt="Mã QR chuyển khoản ${money(PRICE)}" />
-      <p class="qr-hint">Quét mã bằng ứng dụng ngân hàng, kiểm tra đúng số tiền ${money(PRICE)}.</p>
+      <img class="qr-image" src="${escapeHtml(QR_URL)}" alt="Mã QR chuyển khoản" />
+      <p class="qr-hint">Quét mã bằng ứng dụng ngân hàng để chuyển khoản.</p>
       <label>Tên người chuyển khoản<input name="customer_name" maxlength="100" required autocomplete="name" /></label>
       <label>Số điện thoại<input name="phone" type="tel" inputmode="tel" maxlength="20" required autocomplete="tel" placeholder="Ví dụ: 0912345678" /></label>
       <label>Mã giao dịch ngân hàng<input name="transfer_reference" maxlength="120" required /></label>
@@ -221,45 +224,34 @@ function renderPaymentModal() {
 
 function renderAdmin() {
   document.title = 'KhanhMelody — Quản trị'
-  if (!state.adminToken) {
-    root.innerHTML = `<main class="admin-login-wrap"><a class="brand" href="#/">Khanh<span>Melody</span></a>
-      <form id="login-form" class="login-card"><p class="eyebrow">KHU VỰC QUẢN TRỊ</p><h1>Đăng nhập Admin</h1>
-        <label>Tên đăng nhập<input name="username" value="admin" required autocomplete="username" /></label>
-        <label>Mật khẩu<input name="password" type="password" required autocomplete="current-password" /></label>
-        <button class="primary-button full-width" type="submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
-        <p id="login-error" class="form-error" role="alert" hidden></p>
+  if (!state.adminUnlocked) {
+    root.innerHTML = `<main class="admin-login-wrap"><section class="login-card">
+        <p class="eyebrow">KHU VỰC QUẢN TRỊ</p><h1>Đang kết nối máy chủ</h1>
+        <p class="muted">Admin chỉ mở trên máy chủ khi backend hiện có đang chạy.</p>
         <a class="back-link" href="#/">← Trở về trang nghe nhạc</a>
-      </form><div id="toast" class="toast" role="status" hidden></div></main>`
+      </section><div id="toast" class="toast" role="status" hidden></div></main>`
     return
   }
-  const tabNames = { songs: 'Bài hát', claims: 'Xác nhận tải', revenue: 'Doanh thu', wallets: 'Ví khách hàng' }
+  const tabNames = { songs: 'Bài hát', claims: 'Xác nhận tải', revenue: 'Doanh thu', wallets: 'Ví khách hàng', visits: 'Khách truy cập' }
   root.innerHTML = `<div class="admin-shell">
     <header class="topbar"><a class="brand" href="#/">Khanh<span>Melody</span> <small>ADMIN</small></a>
-      <div class="top-actions"><a class="text-link" href="#/">Trang công khai</a><button class="quiet-button" data-action="change-password">Đổi mật khẩu</button><button class="admin-link" data-action="logout">Đăng xuất</button></div>
+      <div class="top-actions"><a class="text-link" href="#/">Trang công khai</a></div>
     </header>
     <main class="admin-main"><div class="admin-title"><div><p class="eyebrow">TRUNG TÂM QUẢN TRỊ</p><h1>Quản lý KhanhMelody</h1></div><button class="quiet-button" data-action="admin-refresh">Làm mới</button></div>
       <div class="admin-tabs">${Object.entries(tabNames).map(([id, name]) => `<button class="${state.adminTab === id ? 'selected' : ''}" data-action="admin-tab" data-tab="${id}">${name}</button>`).join('')}</div>
       <section id="admin-content">${renderAdminContent()}</section>
-    </main>${renderPasswordDialog()}<div id="toast" class="toast" role="status" hidden></div></div>`
+    </main><div id="toast" class="toast" role="status" hidden></div></div>`
 }
 
-function renderPasswordDialog() {
-  if (!state.showPasswordForm) return ''
-  return `<div class="modal-backdrop" data-action="close-password-dialog">
-    <section class="password-card" role="dialog" aria-modal="true" aria-labelledby="password-title">
-      <button type="button" class="modal-close" data-action="close-password-dialog" aria-label="Đóng">×</button>
-      <p class="eyebrow">TÀI KHOẢN ADMIN</p>
-      <h2 id="password-title">Đổi mật khẩu</h2>
-      <p class="muted">Chọn mật khẩu bạn dễ nhớ, dài từ 8 đến 72 ký tự.</p>
-      <form id="change-password-form">
-        <label>Mật khẩu hiện tại<input name="current_password" type="password" required autocomplete="current-password" /></label>
-        <label>Mật khẩu mới<input name="new_password" type="password" minlength="8" maxlength="72" required autocomplete="new-password" /></label>
-        <label>Nhập lại mật khẩu mới<input name="confirm_password" type="password" minlength="8" maxlength="72" required autocomplete="new-password" /></label>
-        <p id="password-error" class="form-error" role="alert" hidden></p>
-        <button class="primary-button full-width" type="submit">Lưu mật khẩu mới</button>
-      </form>
-    </section>
-  </div>`
+function clearAdminSession() {
+  state.adminToken = ''
+  state.adminUnlocked = false
+  state.adminSongs = []
+  state.claims = []
+  state.customers = []
+  state.wallets = []
+  state.revenue = null
+  state.visitSummary = null
 }
 
 function renderAdminContent() {
@@ -267,6 +259,7 @@ function renderAdminContent() {
   if (state.adminTab === 'claims') return renderAdminClaims()
   if (state.adminTab === 'revenue') return renderRevenue()
   if (state.adminTab === 'wallets') return renderWallets()
+  if (state.adminTab === 'visits') return renderVisitSummary()
   return ''
 }
 
@@ -311,22 +304,44 @@ function renderWallets() {
   </div>`
 }
 
+function renderVisitSummary() {
+  if (!state.visitSummary) return '<div class="admin-panel"><p>Đang tải thống kê khách truy cập…</p></div>'
+  const summary = state.visitSummary
+  const metrics = [
+    ['Hôm nay', summary.today],
+    ['Lũy kế tuần này', summary.week_to_date],
+    ['Lũy kế tháng này', summary.month_to_date],
+    ['Lũy kế năm nay', summary.year_to_date],
+    ['Tổng lượt từ trước đến nay', summary.all_time],
+  ]
+  const history = [...summary.daily_history].reverse()
+  return `<div class="stats-grid">${metrics.map(([label, count]) => `<article class="stat-card"><span>${label}</span><strong>${Number(count).toLocaleString('vi-VN')}</strong><span>lượt khách</span></article>`).join('')}</div>
+    <div class="admin-panel"><h2>Lượt khách theo ngày (30 ngày gần nhất)</h2>
+      ${history.length ? `<div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Lượt khách</th></tr></thead><tbody>${history.map((day) => `<tr><td>${new Date(`${day.date}T12:00:00`).toLocaleDateString('vi-VN')}</td><td>${Number(day.visits).toLocaleString('vi-VN')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Chưa có lượt khách được ghi nhận.</p>'}
+    </div>`
+}
+
 async function loadSongs() {
-  if (!STREAM_CATALOG_URL) {
+  if (!isLocalAdminHost && !STREAM_CATALOG_URL) {
     throw new Error('Thiếu cấu hình VITE_STREAM_PUBLIC_URL cho kho nhạc Cloudflare.')
   }
-  const response = await fetch(STREAM_CATALOG_URL, { cache: 'no-cache' })
+  const catalogUrl = isLocalAdminHost ? `${API_BASE}/public/catalog` : STREAM_CATALOG_URL
+  const response = await fetch(catalogUrl, { cache: 'no-store' })
   if (!response.ok) throw new Error(`Không thể tải danh sách nhạc (HTTP ${response.status}).`)
   const data = await response.json()
   if (!Array.isArray(data) || data.some((song) => !song.stream_url)) {
-    throw new Error('Danh sách nhạc trên Cloudflare không đúng định dạng.')
+    throw new Error('Danh sách nhạc không đúng định dạng.')
   }
   state.songs = data.map((song) => ({
     ...song,
-    stream_url: `${STREAM_PUBLIC_URL}${new URL(song.stream_url).pathname}`,
+    stream_url: isLocalAdminHost
+      ? song.stream_url
+      : `${STREAM_PUBLIC_URL}${new URL(song.stream_url).pathname}`,
   }))
-  renderPublic()
-  focusSharedSong()
+  if (!isAdminRoute()) {
+    renderPublic()
+    focusSharedSong()
+  }
 }
 
 function focusSharedSong() {
@@ -374,7 +389,7 @@ async function shareSong(id) {
 }
 
 async function loadAdminTab() {
-  if (!state.adminToken) return
+  if (!isLocalAdminHost || !state.adminUnlocked || !state.adminToken) return
   try {
     if (state.adminTab === 'songs') {
       state.adminSongs = await request('/admin/songs', {}, state.adminToken)
@@ -386,20 +401,21 @@ async function loadAdminTab() {
       state.revenue = await request('/admin/revenue', {}, state.adminToken)
     } else if (state.adminTab === 'wallets') {
       state.wallets = await request('/admin/wallets', {}, state.adminToken)
+    } else if (state.adminTab === 'visits') {
+      state.visitSummary = await request('/admin/visits', {}, state.adminToken)
     }
-    renderAdmin()
   } finally {
     state.busy = false
+    renderAdmin()
   }
 }
 
 function handleAdminLoadError(error) {
   state.busy = false
   if (error.status === 401) {
-    sessionStorage.removeItem('khanhmelody-admin-token')
-    state.adminToken = ''
+    clearAdminSession()
     renderAdmin()
-    notify('Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.')
+    notify('Phiên quản trị không còn hợp lệ. Hãy tải lại giao diện Admin trên máy chủ.')
     return
   }
   renderAdmin()
@@ -415,9 +431,32 @@ async function playSong(id) {
   state.playingId = id
   state.playingUrl = song.stream_url
   renderPublic()
-  request(`/public/songs/${id}/stream`).catch((error) => {
-    console.info('Play-count update skipped; audio playback uses Cloudflare directly.', error)
-  })
+}
+
+function createVisitorId() {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+async function recordPublicVisit() {
+  if (isLocalAdminHost || location.hash.startsWith('#/admin')) return
+  try {
+    let visitorId = localStorage.getItem('khanhmelody-visitor-id')
+    if (!visitorId) {
+      visitorId = createVisitorId()
+      localStorage.setItem('khanhmelody-visitor-id', visitorId)
+    }
+    await request('/public/visits', {
+      method: 'POST',
+      body: JSON.stringify({ visitor_id: visitorId }),
+    })
+  } catch (error) {
+    console.error('Could not record public website visit.', error)
+  }
 }
 
 function playNextSong() {
@@ -466,72 +505,20 @@ async function downloadSong(song, formData) {
   } finally { state.busy = false }
 }
 
-async function login(form) {
-  state.busy = true
-  const submitButton = form.querySelector('button[type="submit"]')
-  const errorMessage = form.querySelector('#login-error')
-  const credentials = Object.fromEntries(new FormData(form).entries())
-  submitButton.disabled = true
-  submitButton.textContent = 'Đang đăng nhập…'
-  errorMessage.hidden = true
-  let data
+async function openLocalAdminSession() {
+  if (!isLocalAdminHost || state.adminToken || state.adminSessionLoading) return
+  state.adminSessionLoading = true
   try {
-    data = await request('/login', {
-      method: 'POST',
-      body: JSON.stringify(credentials),
-    })
-    if (data.user?.role !== 'admin') throw new Error('Tài khoản này không có quyền Admin.')
-  } catch (error) {
-    state.busy = false
-    errorMessage.textContent = error.message || 'Đăng nhập thất bại. Vui lòng thử lại.'
-    errorMessage.hidden = false
-    submitButton.disabled = false
-    submitButton.textContent = 'Đăng nhập'
-    return
-  }
-
-  state.adminToken = data.access_token
-  sessionStorage.setItem('khanhmelody-admin-token', data.access_token)
-  state.adminTab = 'songs'
-  renderAdmin()
-  try {
+    const data = await request('/admin/local-session', { method: 'POST' })
+    state.adminToken = data.access_token
+    state.adminUnlocked = true
     await loadAdminTab()
   } catch (error) {
-    handleAdminLoadError(error)
-  }
-}
-
-async function changePassword(form) {
-  const errorMessage = form.querySelector('#password-error')
-  const submitButton = form.querySelector('button[type="submit"]')
-  const values = Object.fromEntries(new FormData(form).entries())
-  if (values.new_password !== values.confirm_password) {
-    errorMessage.textContent = 'Hai lần nhập mật khẩu mới chưa giống nhau.'
-    errorMessage.hidden = false
-    return
-  }
-
-  submitButton.disabled = true
-  errorMessage.hidden = true
-  try {
-    await request('/change-password', {
-      method: 'POST',
-      body: JSON.stringify({
-        current_password: values.current_password,
-        new_password: values.new_password,
-      }),
-    }, state.adminToken)
-    state.showPasswordForm = false
+    state.busy = false
     renderAdmin()
-    notify('Đã đổi mật khẩu.')
-  } catch (error) {
-    if (error.status === 401) {
-      handleAdminLoadError(error)
-      return
-    }
-    errorMessage.textContent = error.message
-    errorMessage.hidden = false
-    submitButton.disabled = false
+    notify('Admin chỉ khả dụng trên máy chủ đang chạy dịch vụ quản lý.')
+  } finally {
+    state.adminSessionLoading = false
   }
 }
 
@@ -594,12 +581,6 @@ async function handleClick(event) {
       state.showInstallHelp = true
       renderPublic()
     }
-  } else if (action === 'change-password') {
-    state.showPasswordForm = true
-    renderAdmin()
-  } else if (action === 'close-password-dialog' && event.target === button) {
-    state.showPasswordForm = false
-    renderAdmin()
   } else if (action === 'refresh') {
     try { await loadSongs() } catch (error) { notify(error.message) }
   } else if (action === 'share') {
@@ -634,11 +615,6 @@ async function handleClick(event) {
     await shareSong(button.dataset.id)
   } else if (action === 'download') {
     openDownload(Number(button.dataset.id))
-  } else if (action === 'logout') {
-    sessionStorage.removeItem('khanhmelody-admin-token')
-    state.adminToken = ''
-    state.adminSongs = []
-    renderAdmin()
   } else if (action === 'admin-tab') {
     state.adminTab = button.dataset.tab
     state.revenue = null
@@ -703,12 +679,6 @@ async function handleSubmit(event) {
     if (!form.reportValidity()) return
     const values = Object.fromEntries(new FormData(form).entries())
     await downloadSong(state.paymentSong, values)
-  } else if (form.id === 'login-form') {
-    if (!form.reportValidity()) return
-    await login(form)
-  } else if (form.id === 'change-password-form') {
-    if (!form.reportValidity()) return
-    await changePassword(form)
   } else if (form.id === 'upload-form') {
     if (!form.reportValidity()) return
     await uploadSong(form)
@@ -716,14 +686,29 @@ async function handleSubmit(event) {
 }
 
 function route() {
-  if (location.hash.startsWith('#/admin')) {
+  if (isAdminRoute() && !isLocalAdminHost) {
+    const publicUrl = location.pathname.startsWith('/admin-ui')
+      ? `${location.origin}/`
+      : `${location.pathname}${location.search}`
+    window.history.replaceState(null, '', publicUrl)
+    renderPublic()
+    loadSongs().catch((error) => notify(error.message))
+  } else if (isAdminRoute()) {
     renderAdmin()
-    if (state.adminToken) {
-      loadAdminTab().catch(handleAdminLoadError)
-    }
+    if (state.adminToken) loadAdminTab().catch(handleAdminLoadError)
+    else openLocalAdminSession()
   } else {
     renderPublic()
+    loadSongs().catch((error) => {
+      const list = document.querySelector('#song-list')
+      if (list) list.innerHTML = `<div class="error-state">Không thể kết nối máy chủ nhạc: ${escapeHtml(error.message)}</div>`
+    })
   }
+}
+
+function isAdminRoute() {
+  return location.hash.startsWith('#/admin')
+    || (location.pathname.startsWith('/admin-ui') && !location.hash)
 }
 
 root.addEventListener('click', (event) => { handleClick(event) })
@@ -738,7 +723,4 @@ window.addEventListener('appinstalled', () => {
   notify('Đã cài đặt KhanhMelody.')
 })
 route()
-loadSongs().catch((error) => {
-  const list = document.querySelector('#song-list')
-  if (list) list.innerHTML = `<div class="error-state">Không thể kết nối máy chủ nhạc: ${escapeHtml(error.message)}</div>`
-})
+recordPublicVisit()

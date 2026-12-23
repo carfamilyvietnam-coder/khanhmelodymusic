@@ -155,7 +155,7 @@ def publish_stream_catalog(songs=None):
             Key='catalog/songs.json',
             Body=body,
             ContentType='application/json; charset=utf-8',
-            CacheControl='public, max-age=60',
+            CacheControl='no-cache, no-store, must-revalidate',
         )
     except (BotoCoreError, ClientError) as error:
         raise RuntimeError('Could not publish the public song catalog') from error

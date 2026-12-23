@@ -1,4 +1,8 @@
-from flask import Flask
+from hmac import compare_digest
+
+from pathlib import Path
+
+from flask import Flask, abort, request, send_from_directory
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from flask_migrate import Migrate
@@ -41,14 +45,19 @@ def create_app(config_name='production'):
     migrate.init_app(app, db)
     jwt.init_app(app)
 
+    from app.security import password_token_version
+
     @jwt.additional_claims_loader
-    def add_role_claim(identity):
+    def add_user_token_claims(identity):
         from app.models.user import User
         try:
             user = db.session.get(User, int(identity))
         except (TypeError, ValueError):
             user = None
-        return {'role': user.role if user else 'invalid'}
+        return {
+            'role': user.role if user else 'invalid',
+            'password_version': password_token_version(user) if user else 'invalid',
+        }
 
     @jwt.token_in_blocklist_loader
     def reject_inactive_users(jwt_header, jwt_payload):
@@ -57,7 +66,16 @@ def create_app(config_name='production'):
             user = db.session.get(User, int(jwt_payload['sub']))
         except (TypeError, ValueError, KeyError):
             return True
-        return user is None or not user.is_active
+        if user is None or not user.is_active:
+            return True
+        token_password_version = jwt_payload.get('password_version')
+        return (
+            token_password_version is not None
+            and (
+                not isinstance(token_password_version, str)
+                or not compare_digest(token_password_version, password_token_version(user))
+            )
+        )
 
     from app.routes.auth import auth_bp
     from app.routes.songs import songs_bp
@@ -65,6 +83,7 @@ def create_app(config_name='production'):
     from app.routes.revenue import revenue_bp
     from app.routes.wallets import wallets_bp
     from app.routes.upload import upload_bp
+    from app.routes.visits import visits_bp
 
     app.register_blueprint(auth_bp, url_prefix='/api')
     app.register_blueprint(songs_bp, url_prefix='/api')
@@ -72,4 +91,26 @@ def create_app(config_name='production'):
     app.register_blueprint(revenue_bp, url_prefix='/api/admin')
     app.register_blueprint(wallets_bp, url_prefix='/api/admin')
     app.register_blueprint(upload_bp, url_prefix='/api')
+    app.register_blueprint(visits_bp, url_prefix='/api')
+
+    from app.models.site_visit import SiteVisit
+    with app.app_context():
+        SiteVisit.__table__.create(bind=db.engine, checkfirst=True)
+
+    admin_dist = Path(__file__).resolve().parents[2] / 'frontend' / 'admin' / 'dist'
+
+    @app.get('/admin-ui/')
+    def serve_local_admin():
+        from app.security import is_local_server_request
+        if not is_local_server_request():
+            abort(404)
+        return send_from_directory(admin_dist, 'index.html')
+
+    @app.get('/admin-ui/<path:asset_path>')
+    def serve_local_admin_asset(asset_path):
+        from app.security import is_local_server_request
+        if not is_local_server_request():
+            abort(404)
+        return send_from_directory(admin_dist, asset_path)
+
     return app

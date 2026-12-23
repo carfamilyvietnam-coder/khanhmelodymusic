@@ -6,6 +6,12 @@ Write-Host "  Stopping KhanhMelody Backend" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
+Write-Host "Stopping the KhanhMelody startup task..." -ForegroundColor Yellow
+$task = Get-ScheduledTask -TaskName "KhanhMelody Backend" -ErrorAction SilentlyContinue
+if ($task -and $task.State -eq "Running") {
+    Stop-ScheduledTask -TaskName "KhanhMelody Backend"
+}
+
 # Find and kill Python processes using port 8882
 Write-Host "Checking for processes on port 8882..." -ForegroundColor Yellow
 

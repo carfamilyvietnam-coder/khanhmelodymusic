@@ -1,8 +1,12 @@
 # KhanhMelody public site and Admin
 
-This clean Vite app serves both the public music catalog and the Admin console. The public page is the default route; Admin sign-in is available at `#/admin`.
+This Vite app serves the public music catalog. When opened on the application server at `localhost` or `127.0.0.1`, the Admin button is visible and switches to the Admin screen in the same page; it uses a passwordless local session. On all other hosts the button is hidden, direct Admin routes return to the public site, and the backend rejects remote Admin API requests. The existing backend must be running on the server at port 8882.
 
-The public song list and HLS audio streams are fetched from the Cloudflare R2 custom domain configured by `VITE_STREAM_PUBLIC_URL`; playback does not require the Flask API. The Flask API at `https://api.khanhmelodymussic.com/api` remains responsible for Admin, paid downloads, and best-effort play counts. Set `VITE_API_BASE_URL` to override it. The VIB VietQR image is rendered for 50,000 VND downloads. A customer submission is not bank-verified; the Admin guest-download tab shows claims and can permanently block a phone number.
+On the local server, the public catalog is reloaded from the backend database whenever the public view opens, so it reflects songs currently shown in Admin even if R2's catalog has not refreshed yet. Remote visitors load the published catalog and HLS audio directly from Cloudflare R2. Admin uploads also publish catalog changes to R2 for remote visitors.
+
+The Admin console includes visitor totals for today, the current week, month, year, all time, and each of the last 30 days. A browser is counted once per day using an anonymous random ID; the server stores only its hash, not the visitor's IP address.
+
+Paid-download submissions still use the Flask API at `https://api.khanhmelodymussic.com/api`; this is separate from listening and Admin access. Set `VITE_API_BASE_URL` to override it. The VIB VietQR image is rendered for 50,000 VND downloads. A customer submission is not bank-verified.
 
 ## Local development
 
@@ -15,4 +19,4 @@ npm run dev
 
 The `khanhmelody-admin` Pages project currently serves the custom domain. Its root build runs `npm run build:admin`, which builds this app into `frontend/admin/dist` while leaving the old Admin source intact as a rollback copy. Keep the Pages output directory set to `frontend/admin/dist`.
 
-The default `VITE_STREAM_PUBLIC_URL` is the public R2 development URL `https://pub-914b2d328ae64b248b1057dc9e8aad33.r2.dev`; override it in the Pages build environment only if the bucket URL changes. Public access must be enabled for the `khanhmelody-v2` bucket, and its CORS must allow GET/HEAD from the website origin `https://khanhmelodymussic.com`. The root domain remains attached to Pages; `www` is not used for media hosting.
+The default `VITE_STREAM_PUBLIC_URL` is the public R2 development URL `https://pub-914b2d328ae64b248b1057dc9e8aad33.r2.dev`; override it in the Pages build environment only if the bucket URL changes. Public access must be enabled for the `khanhmelody-v2` bucket, and its CORS must allow GET/HEAD from both website origins: `https://khanhmelodymussic.com` and `https://www.khanhmelodymussic.com`.

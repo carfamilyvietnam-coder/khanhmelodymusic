@@ -1,10 +1,11 @@
 import json
+import os
 import unittest
 from decimal import Decimal
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
-from flask_jwt_extended import create_access_token
+from flask_jwt_extended import create_access_token, decode_token
 
 from app import create_app, db
 from app.models.song import Song
@@ -13,6 +14,7 @@ from app.models.user import User
 from app.models.wallet import Wallet
 from app.routes.upload import delete_object, normalize_audio_key
 from app.streams import playlist_url, publish_stream_catalog, stream_prefix
+from init_db import init_database
 
 
 class AccessControlTests(unittest.TestCase):
@@ -74,10 +76,233 @@ class AccessControlTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json), 2)
 
-    def test_authenticated_user_can_change_password(self):
+    def test_remote_admin_api_access_is_rejected(self):
+        response = self.client.get(
+            '/api/admin/users',
+            base_url='https://api.example.test',
+            headers=self.headers(self.admin_token),
+            environ_overrides={'REMOTE_ADDR': '203.0.113.10'},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_remote_requests_with_admin_token_are_rejected_on_member_routes(self):
+        response = self.client.get(
+            f'/api/admin/users/{self.member.id}',
+            base_url='https://api.example.test',
+            headers=self.headers(self.admin_token),
+            environ_overrides={'REMOTE_ADDR': '203.0.113.10'},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_remote_admin_profile_and_password_routes_are_rejected(self):
+        headers = self.headers(self.admin_token)
+        remote = {
+            'base_url': 'https://api.example.test',
+            'environ_overrides': {'REMOTE_ADDR': '203.0.113.10'},
+        }
+        profile = self.client.get('/api/me', headers=headers, **remote)
+        password_change = self.client.post(
+            '/api/change-password',
+            headers=headers,
+            json={
+                'current_password': 'long-enough-password',
+                'new_password': 'another-long-admin-password',
+            },
+            **remote,
+        )
+
+        self.assertEqual(profile.status_code, 403)
+        self.assertEqual(password_change.status_code, 403)
+
+    def test_public_visit_is_counted_once_per_browser_per_day(self):
+        visitor_id = 'e56a9bd0-31aa-4ca6-8377-a3e0a550e325'
+        first = self.client.post('/api/public/visits', json={'visitor_id': visitor_id})
+        duplicate = self.client.post('/api/public/visits', json={'visitor_id': visitor_id})
+
+        self.assertEqual(first.status_code, 201)
+        self.assertTrue(first.json['recorded'])
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertFalse(duplicate.json['recorded'])
+
+        summary = self.client.get(
+            '/api/admin/visits',
+            headers=self.headers(self.admin_token),
+        )
+        self.assertEqual(summary.status_code, 200)
+        self.assertEqual(summary.json['today'], 1)
+        self.assertEqual(summary.json['week_to_date'], 1)
+        self.assertEqual(summary.json['month_to_date'], 1)
+        self.assertEqual(summary.json['year_to_date'], 1)
+        self.assertEqual(summary.json['all_time'], 1)
+
+    def test_visit_summary_requires_admin(self):
+        response = self.client.get(
+            '/api/admin/visits',
+            headers=self.headers(self.member_token),
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_public_visit_rejects_malformed_visitor_id(self):
+        response = self.client.post('/api/public/visits', json={'visitor_id': 'not-a-uuid'})
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_local_admin_page_is_served_on_server_loopback(self):
+        response = self.client.get('/admin-ui/', base_url='http://127.0.0.1:8882')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'<div id="app">', response.data)
+
+    def test_local_admin_page_is_hidden_from_public_clients(self):
+        response = self.client.get(
+            '/admin-ui/',
+            base_url='http://127.0.0.1:8882',
+            environ_overrides={'REMOTE_ADDR': '203.0.113.10'},
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_local_admin_session_grants_full_admin_api_access(self):
+        response = self.client.post(
+            '/api/admin/local-session',
+            base_url='http://127.0.0.1:8882',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('exp', decode_token(response.json['access_token']))
+        admin_response = self.client.get(
+            '/api/admin/users',
+            headers=self.headers(response.json['access_token']),
+        )
+        self.assertEqual(admin_response.status_code, 200)
+
+    def test_local_admin_session_rejects_non_loopback_clients(self):
+        response = self.client.post(
+            '/api/admin/local-session',
+            base_url='http://127.0.0.1:8882',
+            environ_overrides={'REMOTE_ADDR': '203.0.113.10'},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_local_admin_session_rejects_cloudflare_requests(self):
+        response = self.client.post(
+            '/api/admin/local-session',
+            base_url='http://127.0.0.1:8882',
+            headers={'CF-Connecting-IP': '203.0.113.10'},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_local_admin_session_allows_local_file_origin(self):
+        response = self.client.options(
+            '/api/admin/local-session',
+            base_url='http://127.0.0.1:8882',
+            headers={
+                'Origin': 'null',
+                'Access-Control-Request-Method': 'POST',
+                'Access-Control-Request-Headers': 'content-type',
+            },
+        )
+
+        self.assertEqual(response.headers.get('Access-Control-Allow-Origin'), 'null')
+
+    def test_local_admin_password_login_issues_expiring_token(self):
+        response = self.client.post(
+            '/api/login',
+            json={'username': 'admin', 'password': 'long-enough-password'},
+            base_url='http://127.0.0.1:8882',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json['user']['role'], 'admin')
+        self.assertIn('exp', decode_token(response.json['access_token']))
+        admin_response = self.client.get(
+            '/api/admin/users',
+            headers=self.headers(response.json['access_token']),
+        )
+        self.assertEqual(admin_response.status_code, 200)
+
+    def test_remote_admin_password_login_is_rejected(self):
+        response = self.client.post(
+            '/api/login',
+            json={'username': 'admin', 'password': 'long-enough-password'},
+            base_url='https://api.example.test',
+            environ_overrides={'REMOTE_ADDR': '203.0.113.10'},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_admin_can_change_password_and_revokes_old_token(self):
         response = self.client.post(
             '/api/change-password',
             headers=self.headers(self.admin_token),
+            json={
+                'current_password': 'long-enough-password',
+                'new_password': 'another-long-admin-password',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self.admin.check_password('another-long-admin-password'))
+        protected_response = self.client.get(
+            '/api/admin/users',
+            headers=self.headers(self.admin_token),
+        )
+        self.assertEqual(protected_response.status_code, 401)
+
+    def test_bootstrap_sets_existing_admin_password(self):
+        with patch.dict(os.environ, {
+            'INITIAL_ADMIN_USERNAME': 'admin',
+            'INITIAL_ADMIN_EMAIL': 'admin@example.test',
+            'INITIAL_ADMIN_PASSWORD': 'a-new-strong-admin-password',
+        }), patch('init_db.create_app', return_value=self.app):
+            init_database()
+
+        db.session.expire_all()
+        updated_admin = db.session.get(User, self.admin.id)
+        self.assertTrue(updated_admin.check_password('a-new-strong-admin-password'))
+        self.assertFalse(updated_admin.check_password('long-enough-password'))
+
+    def test_member_token_is_invalidated_when_member_password_changes(self):
+        response = self.client.post(
+            '/api/login',
+            json={'username': 'member', 'password': 'long-enough-password'},
+        )
+        token = response.json['access_token']
+
+        password_change = self.client.post(
+            '/api/change-password',
+            headers=self.headers(token),
+            json={
+                'current_password': 'long-enough-password',
+                'new_password': 'another-long-password',
+            },
+        )
+        self.assertEqual(password_change.status_code, 200)
+
+        protected_response = self.client.get(
+            '/api/me',
+            headers=self.headers(token),
+        )
+        self.assertEqual(protected_response.status_code, 401)
+
+    def test_member_login_token_keeps_configured_expiration(self):
+        response = self.client.post(
+            '/api/login',
+            json={'username': 'member', 'password': 'long-enough-password'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('exp', decode_token(response.json['access_token']))
+
+    def test_authenticated_user_can_change_password(self):
+        response = self.client.post(
+            '/api/change-password',
+            headers=self.headers(self.member_token),
             json={
                 'current_password': 'long-enough-password',
                 'new_password': 'easy-to-remember',
@@ -85,13 +310,13 @@ class AccessControlTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(self.admin.check_password('easy-to-remember'))
-        self.assertFalse(self.admin.check_password('long-enough-password'))
+        self.assertTrue(self.member.check_password('easy-to-remember'))
+        self.assertFalse(self.member.check_password('long-enough-password'))
 
     def test_change_password_rejects_wrong_current_and_short_new_password(self):
         wrong_current = self.client.post(
             '/api/change-password',
-            headers=self.headers(self.admin_token),
+            headers=self.headers(self.member_token),
             json={
                 'current_password': 'incorrect-password',
                 'new_password': 'easy-to-remember',
@@ -99,7 +324,7 @@ class AccessControlTests(unittest.TestCase):
         )
         short_new = self.client.post(
             '/api/change-password',
-            headers=self.headers(self.admin_token),
+            headers=self.headers(self.member_token),
             json={
                 'current_password': 'long-enough-password',
                 'new_password': '123456',
@@ -108,7 +333,7 @@ class AccessControlTests(unittest.TestCase):
 
         self.assertEqual(wrong_current.status_code, 400)
         self.assertEqual(short_new.status_code, 400)
-        self.assertTrue(self.admin.check_password('long-enough-password'))
+        self.assertTrue(self.member.check_password('long-enough-password'))
 
     def test_admin_balance_edits_are_validated_and_ledgered_as_adjustments(self):
         response = self.client.put(
@@ -231,6 +456,54 @@ class AccessControlTests(unittest.TestCase):
         self.assertEqual(response.json['song']['title'], 'Track')
         publish.assert_called_once_with()
 
+    def test_update_song_updates_public_stream_catalog(self):
+        song = Song(
+            title='Old title',
+            artist='Artist',
+            price=Decimal('50000.00'),
+            audio_url='audio/track.mp3',
+        )
+        db.session.add(song)
+        db.session.commit()
+
+        with patch(
+            'app.routes.songs.publish_stream_catalog',
+            return_value='https://stream.example.test/catalog/songs.json',
+        ) as publish:
+            response = self.client.put(
+                f'/api/admin/songs/{song.id}',
+                headers=self.headers(self.admin_token),
+                json={'title': 'Updated title', 'price': 0},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json['song']['title'], 'Updated title')
+        self.assertEqual(response.json['song']['price'], 0)
+        publish.assert_called_once_with()
+
+    def test_delete_song_updates_public_stream_catalog(self):
+        song = Song(
+            title='Track',
+            artist='Artist',
+            price=Decimal('50000.00'),
+            audio_url='audio/track.mp3',
+        )
+        db.session.add(song)
+        db.session.commit()
+
+        with patch('app.routes.upload.delete_object'), patch(
+            'app.routes.songs.publish_stream_catalog',
+            return_value='https://stream.example.test/catalog/songs.json',
+        ) as publish:
+            response = self.client.delete(
+                f'/api/admin/songs/{song.id}',
+                headers=self.headers(self.admin_token),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(db.session.get(Song, song.id))
+        publish.assert_called_once_with()
+
     def test_delete_removes_public_stream_before_private_original(self):
         events = []
         client = MagicMock()
@@ -268,6 +541,7 @@ class AccessControlTests(unittest.TestCase):
         payload = client.put_object.call_args.kwargs
         self.assertEqual(payload['Bucket'], 'public-streams')
         self.assertEqual(payload['Key'], 'catalog/songs.json')
+        self.assertEqual(payload['CacheControl'], 'no-cache, no-store, must-revalidate')
         catalog = json.loads(payload['Body'])
         self.assertEqual(catalog[0]['stream_url'], 'https://stream.example.test/streams/track/index.m3u8')
         self.assertNotIn('audio_url', catalog[0])
@@ -317,6 +591,30 @@ class AccessControlTests(unittest.TestCase):
         self.assertEqual(stream.status_code, 200)
         self.assertEqual(stream.json['stream_url'], 'https://storage.example/signed')
         self.assertEqual(song.play_count, 1)
+
+    def test_local_public_catalog_reads_current_database_and_exposes_only_hls_url(self):
+        song = Song(
+            title='Database Track',
+            artist='Artist',
+            price=Decimal('50000.00'),
+            audio_url='audio/database-track.mp3',
+        )
+        db.session.add(song)
+        db.session.commit()
+
+        with patch(
+            'app.routes.songs.playlist_url',
+            return_value='https://stream.example.test/streams/database-track/index.m3u8',
+        ):
+            response = self.client.get('/api/public/catalog')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json[0]['title'], 'Database Track')
+        self.assertEqual(
+            response.json[0]['stream_url'],
+            'https://stream.example.test/streams/database-track/index.m3u8',
+        )
+        self.assertNotIn('audio_url', response.json[0])
 
     def test_guest_download_accepts_transfer_claim_but_does_not_mark_payment_verified(self):
         song = Song(title='Public Track', artist='Artist', price=Decimal('50000.00'), audio_url='audio/track.mp3')

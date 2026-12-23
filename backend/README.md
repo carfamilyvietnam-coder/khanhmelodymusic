@@ -147,7 +147,7 @@ Tạo khóa bí mật riêng cho Flask và JWT (mỗi khóa tối thiểu 32 ký
 
 Để phát nhạc không phụ thuộc backend, cấu hình bucket công khai riêng chỉ chứa HLS bằng `R2_STREAM_BUCKET_NAME` và hostname R2 riêng tại `R2_STREAM_PUBLIC_URL`. Với cấu hình hiện tại, dùng bucket `khanhmelody-v2` và URL phát triển công khai R2 `https://pub-914b2d328ae64b248b1057dc9e8aad33.r2.dev`. Bật quyền truy cập công khai cho riêng bucket này trong R2; không dùng hostname website/Pages làm URL kho nhạc và không dùng bucket riêng tư `R2_BUCKET_NAME`. Backend cần quyền đọc/ghi cả hai bucket. Khi Admin tải bài mới, backend giữ file gốc trong bucket riêng tư, chuyển mã HLS rồi đăng playlist lên bucket công khai; thao tác tải xuống vẫn cấp URL ký cho file gốc.
 
-Sau khi xác minh cấu hình backend và quyền truy cập cả hai bucket, chạy `python publish_hls_catalog.py` từ thư mục `backend` một lần để chuyển các bài cũ và tạo `catalog/songs.json`. Cài dependencies từ `requirements.txt` để có FFmpeg đóng gói cùng `imageio-ffmpeg`. Frontend mặc định dùng URL R2 công khai ở trên cho HLS; chỉ cần đặt `VITE_STREAM_PUBLIC_URL` trong môi trường build nếu URL đổi. Cấu hình CORS của bucket chỉ cho GET/HEAD từ origin website `https://khanhmelodymussic.com` và expose các header range của media. Website công khai đọc catalog và HLS trực tiếp từ R2; quản trị, cập nhật catalog và tải file gốc vẫn cần backend.
+Sau khi xác minh cấu hình backend và quyền truy cập cả hai bucket, chạy `python publish_hls_catalog.py` từ thư mục `backend` một lần để chuyển các bài cũ và tạo `catalog/songs.json`. Sau đó, mọi thao tác thêm, sửa hoặc xóa bài hát qua API Admin đều xuất bản lại toàn bộ catalog từ database lên cùng object R2 trước khi trả thành công. Nếu R2 lỗi, API ghi log và trả lỗi đồng bộ; thay đổi database đã lưu, nên kiểm tra cấu hình R2 rồi chạy lại `python publish_hls_catalog.py` để đồng bộ lại catalog. Catalog được đánh dấu không cache để tránh người dùng nhận bản cũ. Cài dependencies từ `requirements.txt` để có FFmpeg đóng gói cùng `imageio-ffmpeg`. Frontend mặc định dùng URL R2 công khai ở trên cho HLS; chỉ cần đặt `VITE_STREAM_PUBLIC_URL` trong môi trường build nếu URL đổi. Cấu hình CORS của bucket chỉ cho GET/HEAD từ origin website `https://khanhmelodymussic.com` và expose các header range của media. Website công khai trên các thiết bị từ xa đọc catalog và HLS trực tiếp từ R2; giao diện chạy trên localhost tải catalog mới nhất từ `/api/public/catalog` của database để phản ánh ngay dữ liệu Admin.
 
 ## 🗄️ Khởi Tạo Database
 
@@ -155,7 +155,13 @@ Sau khi xác minh cấu hình backend và quyền truy cập cả hai bucket, ch
 python init_db.py
 ```
 
-Lệnh này tạo schema nhưng không tạo tài khoản mẫu hay mật khẩu mặc định. Để tạo Admin đầu tiên, đặt `INITIAL_ADMIN_USERNAME`, `INITIAL_ADMIN_EMAIL` và `INITIAL_ADMIN_PASSWORD` (tối thiểu 16 ký tự) trong môi trường. Có thể dùng lại đúng username/email để đặt lại mật khẩu Admin cũ; sau mỗi lần chạy, xóa các biến này.
+Lệnh này tạo schema nhưng không tạo tài khoản mẫu. Để tạo Admin đầu tiên, đặt `INITIAL_ADMIN_USERNAME`, `INITIAL_ADMIN_EMAIL` và `INITIAL_ADMIN_PASSWORD` trong môi trường; mật khẩu phải dài 16–72 ký tự. Nếu chạy lại với đúng username/email và mật khẩu, script cập nhật mật khẩu Admin. Nếu không đặt mật khẩu, tài khoản mới nhận mật khẩu ngẫu nhiên không thể dùng để đăng nhập từ xa; có thể đặt lại bằng cách chạy script với đủ ba biến. Sau khi chạy, xóa các biến này.
+
+Trên chính máy chủ, mở `http://127.0.0.1:8882/admin-ui/` để dùng Admin không cần mật khẩu. Trên thiết bị khác, bấm **Quản trị** trên website để đăng nhập bằng tài khoản và mật khẩu Admin. Đặt website/API ở HTTPS khi cho phép đăng nhập từ xa. Phiên đăng nhập bằng mật khẩu hết hạn theo `JWT_ACCESS_TOKEN_EXPIRES`; đổi mật khẩu sẽ thu hồi các phiên cũ. Endpoint cấp phiên không mật khẩu chỉ chấp nhận kết nối loopback đến localhost và từ chối yêu cầu có `CF-Connecting-IP`.
+
+Trên Windows, chạy `.\install_backend_startup.ps1` trong PowerShell một lần để đăng ký backend chạy nền và khởi động backend ngay. Tác vụ dùng Waitress, tự thử lại nếu server lỗi. Chạy PowerShell bằng **Run as administrator** để backend bắt đầu ngay khi Windows khởi động; nếu quyền Windows không cho phép, script dùng tác vụ hiện có để khởi động sau khi tài khoản đăng nhập. Dùng `.\stop_backend.ps1` để dừng; backend sẽ chạy lại ở lần khởi động Windows kế tiếp hoặc đăng nhập kế tiếp.
+
+Tab **Khách truy cập** hiển thị lượt khách hôm nay, lũy kế từ đầu tuần/tháng/năm, tổng lượt từ trước đến nay và lịch sử 30 ngày. Mỗi trình duyệt được tính một lượt mỗi ngày; backend chỉ lưu mã trình duyệt đã băm cùng ngày ghé, không lưu địa chỉ IP. Bảng `site_visits` được tạo tự động khi khởi động backend.
 
 ## 🏃 Chạy Ứng Dụng
 
@@ -178,13 +184,13 @@ gunicorn -w 4 -b 0.0.0.0:8882 run:app
 ### Authentication Endpoints
 
 #### POST /api/login
-Đăng nhập và nhận JWT token
+Đăng nhập thành viên hoặc Admin bằng mật khẩu để nhận JWT token có thời hạn.
 
 **Request Body:**
 ```json
 {
   "username": "admin",
-  "password": "<configured-admin-password>"
+  "password": "<admin-password>"
 }
 ```
 
@@ -200,6 +206,8 @@ gunicorn -w 4 -b 0.0.0.0:8882 run:app
   }
 }
 ```
+
+Không cần gọi endpoint này khi dùng giao diện Admin trên localhost; giao diện tự lấy phiên nội bộ.
 
 #### POST /api/register
 Đăng ký user mới
@@ -219,6 +227,17 @@ Lấy thông tin user hiện tại
 **Headers:**
 ```
 Authorization: Bearer <token>
+```
+
+#### POST /api/change-password
+Đổi mật khẩu tài khoản đã đăng nhập; mật khẩu mới phải dài 8–72 ký tự.
+
+**Request Body:**
+```json
+{
+  "current_password": "current-password",
+  "new_password": "easy-to-remember-passphrase"
+}
 ```
 
 ### Songs Endpoints
@@ -483,10 +502,12 @@ Authorization: Bearer <token>
 
 **1. Login để lấy token:**
 ```bash
-curl -X POST http://192.168.0.125:8882/api/login \
+curl -X POST http://127.0.0.1:8882/api/login \
   -H "Content-Type: application/json" \
-  -d "{\"username\":\"admin\",\"password\":\"<configured-admin-password>\"}"
+  -d "{\"username\":\"admin\",\"password\":\"<admin-password>\"}"
 ```
+
+Để đăng nhập từ xa, dùng HTTPS của website/API. Không cần dùng login API từ trình duyệt trên máy chủ; mở `http://127.0.0.1:8882/admin-ui/` để lấy phiên nội bộ.
 
 **2. Lưu token vào biến:**
 ```bash
@@ -523,16 +544,16 @@ curl -X POST http://192.168.0.125:8882/api/admin/songs \
 ```python
 import requests
 
-BASE_URL = "http://192.168.0.125:8882"
+BASE_URL = "http://127.0.0.1:8882"
 
-# Login
+# Login bằng tài khoản Admin hoặc thành viên.
 response = requests.post(f"{BASE_URL}/api/login", json={
     "username": "admin",
-    "password": "<configured-admin-password>"
+    "password": "<admin-password>"
 })
 token = response.json()['access_token']
 
-# Get songs
+# Gọi API; giữ token bí mật và không ghi nó vào log.
 headers = {"Authorization": f"Bearer {token}"}
 response = requests.get(f"{BASE_URL}/api/admin/songs", headers=headers)
 print(response.json())

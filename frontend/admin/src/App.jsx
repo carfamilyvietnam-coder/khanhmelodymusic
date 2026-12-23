@@ -189,7 +189,9 @@ function Login({ onLogin }) {
       if (err.response?.status === 401) {
         setError('Tên đăng nhập hoặc mật khẩu chưa chính xác.')
       } else if (err.response?.status === 403) {
-        setError('Tài khoản quản trị viên đang bị vô hiệu hóa.')
+        setError(err.response.data?.error === 'Admin password login is disabled'
+          ? 'Đăng nhập Admin bằng mật khẩu đã tắt. Hãy mở Admin trên máy chủ.'
+          : 'Tài khoản quản trị viên đang bị vô hiệu hóa.')
       } else if (!err.response) {
         setError('Không thể kết nối máy chủ. Vui lòng thử lại sau ít phút.')
       } else {
