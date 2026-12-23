@@ -8,6 +8,8 @@ The Admin console includes visitor totals for today, the current week, month, ye
 
 Paid-download submissions still use the Flask API at `https://api.khanhmelodymussic.com/api`; this is separate from listening and Admin access. Set `VITE_API_BASE_URL` to override it. The VIB VietQR image is rendered for 50,000 VND downloads. A customer submission is not bank-verified.
 
+The public page includes Vietnamese titles and descriptive copy, social preview metadata, WebSite structured data, and `robots.txt`. Cloudflare Pages Functions at `/song/:id` generate a server-rendered, shareable detail page with per-song Open Graph/Twitter metadata from the current R2 catalog. The `/sitemap.xml` function reads that same catalog and includes the homepage and every current `/song/:id` URL. The functions default to the configured public stream bucket URL; set the Pages runtime variable `STREAM_CATALOG_URL` if the catalog URL changes. Deploy the project with its root `functions/` directory enabled; keep the canonical domain in those functions aligned with the Pages custom domain.
+
 ## Local development
 
 ```powershell

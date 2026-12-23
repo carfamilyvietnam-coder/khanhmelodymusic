@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /admin-ui/
+
+Sitemap: https://khanhmelodymussic.com/sitemap.xml

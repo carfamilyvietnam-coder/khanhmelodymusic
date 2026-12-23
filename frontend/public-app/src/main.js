@@ -8,6 +8,7 @@ const API_BASE = isLocalAdminHost
 const STREAM_PUBLIC_URL = (import.meta.env.VITE_STREAM_PUBLIC_URL || 'https://pub-914b2d328ae64b248b1057dc9e8aad33.r2.dev').replace(/\/+$/, '')
 const STREAM_CATALOG_URL = STREAM_PUBLIC_URL ? `${STREAM_PUBLIC_URL}/catalog/songs.json` : ''
 const ADMIN_URL = '#/admin'
+const pathSongMatch = window.location.pathname.match(/^\/song\/(\d+)\/?$/)
 const PRICE = 50000
 const QR_URL = import.meta.env.VITE_PAYMENT_QR_IMAGE_URL
   || 'https://img.vietqr.io/image/vib-197019779-compact2.png?amount=50000&addInfo=KhanhMelody+Tai+nhac'
@@ -17,7 +18,7 @@ const state = {
   downloads: [],
   playingId: null,
   playingUrl: '',
-  sharedSongId: new URLSearchParams(window.location.search).get('song'),
+  sharedSongId: pathSongMatch?.[1] || new URLSearchParams(window.location.search).get('song'),
   installPrompt: null,
   showInstallHelp: false,
   busy: false,
@@ -79,7 +80,7 @@ function money(value) {
 }
 
 function renderPublic() {
-  document.title = 'KhanhMelody — Nghe nhạc của bạn'
+  updatePublicMetadata()
   root.innerHTML = `
     <div class="site-shell">
       <header class="topbar">
@@ -95,8 +96,8 @@ function renderPublic() {
         <section class="hero">
           <div class="hero-copy">
             <p class="eyebrow">ÂM NHẠC CỦA BẠN</p>
-            <h1>Nghe điều bạn thích.<br /><span>Lưu lại giai điệu.</span></h1>
-            <p class="hero-description">Khám phá danh sách nhạc và nghe trực tuyến miễn phí. Không cần tạo tài khoản.</p>
+            <h1>Nghe nhạc trực tuyến.<br /><span>Khám phá giai điệu bạn yêu thích.</span></h1>
+            <p class="hero-description">Khám phá bài hát mới và nghe nhạc miễn phí ngay trên trình duyệt. Không cần tạo tài khoản.</p>
             <a class="primary-button" href="#catalog">Khám phá bài hát <span aria-hidden="true">↓</span></a>
             <a class="shotcut-cta" href="https://www.shotcut.org/download/" target="_blank" rel="noopener noreferrer">Cài đặt Shotcut <span aria-hidden="true">↗</span></a>
           </div>
@@ -114,6 +115,14 @@ function renderPublic() {
             </div>
           </div>
           <div id="song-list" class="song-grid">${renderSongCards()}</div>
+        </section>
+        <section class="seo-content" aria-labelledby="about-music">
+          <h2 id="about-music">Khám phá và nghe nhạc trực tuyến trên KhanhMelody</h2>
+          <p>KhanhMelody là nơi bạn khám phá danh sách bài hát, xem thông tin nghệ sĩ và nghe nhạc trực tuyến ngay trên trình duyệt. Chọn một bài trong <a href="#catalog">danh sách nhạc</a> để bắt đầu phát; bạn không cần tạo tài khoản.</p>
+          <h3>Danh sách bài hát được cập nhật thường xuyên</h3>
+          <p>Catalog hiển thị các bài hát mới nhất cùng tên nghệ sĩ và thông tin album khi có. Hãy quay lại hoặc dùng nút làm mới để xem danh sách hiện tại.</p>
+          <h3>Nghe nhạc và tải bài hát</h3>
+          <p>Chọn nút phát để nghe nhạc trực tuyến trên điện thoại hoặc máy tính. Để tải bài hát, chọn nút tải bên cạnh bài hát và làm theo hướng dẫn hiển thị trên trang.</p>
         </section>
       </main>
       <footer class="footer"><span>KhanhMelody</span><span>Nghe nhạc công khai · Không cần đăng nhập</span></footer>
@@ -192,7 +201,7 @@ function renderSongCards() {
     const shared = String(song.id) === state.sharedSongId
     return `<article id="song-${escapeHtml(song.id)}" class="song-card${shared ? ' shared-song' : ''}">
       <div class="cover cover-${index % 5}"><span>♫</span><small>${escapeHtml((song.genre || 'MUSIC').toUpperCase())}</small></div>
-      <div class="song-info"><h3>${escapeHtml(song.title)}</h3><p>${escapeHtml(song.artist)}</p>
+      <div class="song-info"><h3><a class="song-title-link" href="/song/${encodeURIComponent(song.id)}">${escapeHtml(song.title)}</a></h3><p>${escapeHtml(song.artist)}</p>
         <div class="song-meta"><span>${escapeHtml(song.album || 'KhanhMelody')}</span></div>
       </div>
       <div class="song-actions">
@@ -321,6 +330,35 @@ function renderVisitSummary() {
     </div>`
 }
 
+function updatePublicMetadata() {
+  const song = state.songs.find((item) => String(item.id) === String(state.sharedSongId))
+  const title = song
+    ? `${song.title} — ${song.artist || 'KhanhMelody'} | KhanhMelody`
+    : 'KhanhMelody — Nghe nhạc trực tuyến, khám phá bài hát'
+  const description = song
+    ? `Nghe ${song.title}${song.artist ? ` của ${song.artist}` : ''} trên KhanhMelody. Khám phá bài hát và nghe nhạc trực tuyến.`
+    : 'Nghe nhạc trực tuyến miễn phí trên KhanhMelody. Khám phá bài hát mới và phát nhạc ngay trên trình duyệt.'
+  const canonicalUrl = song
+    ? `${window.location.origin}/song/${encodeURIComponent(song.id)}`
+    : `${window.location.origin}/`
+
+  document.title = title
+  const descriptionMeta = document.querySelector('meta[name="description"]')
+  if (descriptionMeta) descriptionMeta.content = description
+  const canonical = document.querySelector('link[rel="canonical"]')
+  if (canonical) canonical.href = canonicalUrl
+  for (const selector of ['meta[property="og:title"]', 'meta[name="twitter:title"]']) {
+    const meta = document.querySelector(selector)
+    if (meta) meta.content = title
+  }
+  for (const selector of ['meta[property="og:description"]', 'meta[name="twitter:description"]']) {
+    const meta = document.querySelector(selector)
+    if (meta) meta.content = description
+  }
+  const ogUrl = document.querySelector('meta[property="og:url"]')
+  if (ogUrl) ogUrl.content = canonicalUrl
+}
+
 async function loadSongs() {
   if (!isLocalAdminHost && !STREAM_CATALOG_URL) {
     throw new Error('Thiếu cấu hình VITE_STREAM_PUBLIC_URL cho kho nhạc Cloudflare.')
@@ -362,9 +400,7 @@ async function shareSong(id) {
     notify('Không tìm thấy bài hát để chia sẻ.')
     return
   }
-  const url = new URL(window.location.href)
-  url.searchParams.set('song', song.id)
-  url.hash = ''
+  const url = new URL(`/song/${encodeURIComponent(song.id)}`, window.location.origin)
   const shareData = {
     title: `${song.title} — KhanhMelody`,
     text: `Nghe "${song.title}"${song.artist ? ` của ${song.artist}` : ''} trên KhanhMelody.`,

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "KhanhMelody — Nghe nhạc của bạn",
   "short_name": "KhanhMelody",
-  "description": "Khám phá và nghe nhạc trên KhanhMelody.",
+  "description": "Nghe nhạc trực tuyến miễn phí, khám phá bài hát và tải nhạc theo hướng dẫn trên KhanhMelody.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
