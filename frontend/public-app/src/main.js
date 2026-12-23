@@ -239,14 +239,14 @@ function renderAdmin() {
     root.innerHTML = `<main class="admin-login-wrap"><section class="login-card">
         <p class="eyebrow">KHU VỰC QUẢN TRỊ</p><h1>Đang kết nối máy chủ</h1>
         <p class="muted">Admin chỉ mở trên máy chủ khi backend hiện có đang chạy.</p>
-        <a class="back-link" href="#/">← Trở về trang nghe nhạc</a>
+        <a class="back-link" href="${PUBLIC_SITE_URL}/">← Trở về trang công khai</a>
       </section><div id="toast" class="toast" role="status" hidden></div></main>`
     return
   }
   const tabNames = { songs: 'Bài hát', claims: 'Xác nhận tải', revenue: 'Doanh thu', wallets: 'Ví khách hàng', visits: 'Khách truy cập' }
   root.innerHTML = `<div class="admin-shell">
-    <header class="topbar"><a class="brand" href="#/">Khanh<span>Melody</span> <small>ADMIN</small></a>
-      <div class="top-actions"><a class="text-link" href="#/">Trang công khai</a></div>
+    <header class="topbar"><a class="brand" href="${PUBLIC_SITE_URL}/">Khanh<span>Melody</span> <small>ADMIN</small></a>
+      <div class="top-actions"><a class="text-link" href="${PUBLIC_SITE_URL}/">Trang công khai</a></div>
     </header>
     <main class="admin-main"><div class="admin-title"><div><p class="eyebrow">TRUNG TÂM QUẢN TRỊ</p><h1>Quản lý KhanhMelody</h1></div><button class="quiet-button" data-action="admin-refresh">Làm mới</button></div>
       <div class="admin-tabs">${Object.entries(tabNames).map(([id, name]) => `<button class="${state.adminTab === id ? 'selected' : ''}" data-action="admin-tab" data-tab="${id}">${name}</button>`).join('')}</div>

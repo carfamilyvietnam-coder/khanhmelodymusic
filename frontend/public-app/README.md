@@ -2,6 +2,8 @@
 
 This Vite app serves the public music catalog. When opened on the application server at `localhost` or `127.0.0.1`, the Admin button is visible and switches to the Admin screen in the same page; it uses a passwordless local session. On all other hosts the button is hidden, direct Admin routes return to the public site, and the backend rejects remote Admin API requests. The existing backend must be running on the server at port 8882.
 
+The local Admin console stays on the server's internal address. Its brand and **Trang công khai** links open the production site at `https://khanhmelodymussic.com/`.
+
 On the local server, the public catalog is reloaded from the backend database whenever the public view opens, so it reflects songs currently shown in Admin even if R2's catalog has not refreshed yet. Remote visitors load the published catalog and HLS audio directly from Cloudflare R2. Admin uploads also publish catalog changes to R2 for remote visitors.
 
 The Admin console includes visitor totals for today, the current week, month, year, all time, and each of the last 30 days. A browser is counted once per day using an anonymous random ID; the server stores only its hash, not the visitor's IP address.
