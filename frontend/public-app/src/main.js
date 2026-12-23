@@ -91,6 +91,7 @@ function renderPublic() {
           <a class="text-link" href="#catalog">Khám phá</a>
           <a class="shotcut-link" href="https://www.shotcut.org/download/" target="_blank" rel="noopener noreferrer">Cài đặt Shotcut</a>
           <button class="install-button" data-action="install-app">Cài đặt</button>
+          <button class="quiet-button" data-action="exit-app" aria-label="Đóng ứng dụng">Thoát</button>
           ${isLocalAdminHost ? `<a class="admin-link" href="${ADMIN_URL}">Quản trị</a>` : ''}
         </nav>
       </header>
@@ -624,6 +625,11 @@ async function handleClick(event) {
       state.showInstallHelp = true
       renderPublic()
     }
+  } else if (action === 'exit-app') {
+    window.close()
+    window.setTimeout(() => {
+      if (!window.closed) notify('Trình duyệt không cho phép trang web tự đóng. Hãy đóng tab này để thoát.')
+    }, 100)
   } else if (action === 'refresh') {
     try { await loadSongs() } catch (error) { notify(error.message) }
   } else if (action === 'share') {
