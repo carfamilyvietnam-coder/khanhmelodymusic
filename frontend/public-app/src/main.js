@@ -410,7 +410,7 @@ async function shareSong(id) {
   url.searchParams.set('autoplay', '1')
   const shareData = {
     title: `${song.title} — KhanhMelody`,
-    text: `Nghe "${song.title}"${song.artist ? ` của ${song.artist}` : ''} trên KhanhMelody.`,
+    text: `Nghe "${song.title}"${song.artist ? ` của ${song.artist}` : ''} trên KhanhMelody: ${url.href}`,
     url: url.href,
   }
   if (navigator.share) {
@@ -466,12 +466,12 @@ function handleAdminLoadError(error) {
 }
 
 async function playSong(id) {
-  const song = state.songs.find((item) => item.id === id)
+  const song = state.songs.find((item) => String(item.id) === String(id))
   if (!song?.stream_url) {
     notify('Bài hát chưa có luồng phát HLS trên Cloudflare.')
     return
   }
-  state.playingId = id
+  state.playingId = song.id
   state.playingUrl = song.stream_url
   renderPublic()
 }
@@ -630,7 +630,7 @@ async function handleClick(event) {
     const shareData = {
       title: 'KhanhMelody — Nghe nhạc của bạn',
       text: 'Khám phá và nghe nhạc trên KhanhMelody.',
-      url: new URL('/', window.location.href).href,
+      url: new URL('/', PUBLIC_SITE_URL).href,
     }
     if (navigator.share) {
       try {
@@ -653,7 +653,7 @@ async function handleClick(event) {
       }
     }
   } else if (action === 'play') {
-    await playSong(Number(button.dataset.id))
+    await playSong(button.dataset.id)
   } else if (action === 'share-song') {
     await shareSong(button.dataset.id)
   } else if (action === 'download') {
