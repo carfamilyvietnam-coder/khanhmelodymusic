@@ -2,6 +2,7 @@ import os
 import secrets
 
 from dotenv import load_dotenv
+from sqlalchemy import inspect
 
 load_dotenv()
 
@@ -14,6 +15,10 @@ def init_database():
     app = create_app(os.getenv('FLASK_ENV', 'production'))
     with app.app_context():
         db.create_all()
+        columns = {column['name'] for column in inspect(db.engine).get_columns('songs')}
+        if 'video_url' not in columns:
+            db.session.execute(db.text('ALTER TABLE songs ADD COLUMN video_url TEXT'))
+            db.session.commit()
 
         username = os.getenv('INITIAL_ADMIN_USERNAME')
         email = os.getenv('INITIAL_ADMIN_EMAIL')

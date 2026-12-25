@@ -1,8 +1,16 @@
+import array
+import math
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, send_file
 from flask_jwt_extended import jwt_required
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -60,6 +68,60 @@ def publish_catalog_response():
             'error': 'Song changes were saved, but the public catalog could not be updated. Retry catalog publishing.'
         }), 503
     return None
+
+
+def estimate_audio_bpm(audio_path, ffmpeg):
+    result = subprocess.run(
+        [
+            ffmpeg, '-nostdin', '-v', 'error', '-i', audio_path, '-vn',
+            '-ac', '1', '-ar', '200', '-f', 's16le', 'pipe:1',
+        ],
+        capture_output=True,
+        check=False,
+        timeout=120,
+    )
+    if result.returncode:
+        raise RuntimeError('Could not analyze the audio rhythm')
+
+    samples = array.array('h')
+    samples.frombytes(result.stdout[:len(result.stdout) - len(result.stdout) % 4])
+    if sys.byteorder == 'big':
+        samples.byteswap()
+    if not samples:
+        raise RuntimeError('The audio file contains no analyzable samples')
+
+    envelope = []
+    for index in range(0, len(samples) - 1, 2):
+        envelope.append((abs(samples[index]) + abs(samples[index + 1])) / 2)
+    onset = [max(0.0, value - envelope[index - 1]) for index, value in enumerate(envelope) if index]
+    if len(onset) < 100:
+        raise RuntimeError('The audio file is too short to analyze its rhythm')
+
+    mean = sum(onset) / len(onset)
+    onset = [value - mean for value in onset]
+    best_lag = 0
+    best_score = float('-inf')
+    min_lag, max_lag = 25, min(150, len(onset) // 2)
+    for lag in range(min_lag, max_lag + 1):
+        score = sum(onset[index] * onset[index - lag] for index in range(lag, len(onset)))
+        if score > best_score:
+            best_lag, best_score = lag, score
+    if best_lag == 0 or best_score <= 0:
+        raise RuntimeError('Could not estimate a steady audio rhythm')
+    return round(6000 / best_lag)
+
+
+def validate_video_key(value):
+    if value in (None, ''):
+        return None
+    if (
+        not isinstance(value, str)
+        or not value.startswith('video/')
+        or '..' in value
+        or value.startswith('/')
+    ):
+        raise ValueError('Video must reference an uploaded video object')
+    return value
 
 
 @songs_bp.route('/public/songs', methods=['GET'])
@@ -232,6 +294,10 @@ def create_song():
     if not audio_key.startswith('audio/') or '..' in audio_key or audio_key.startswith('/'):
         return jsonify({'error': 'Audio must reference an uploaded audio object'}), 400
     try:
+        video_key = validate_video_key(data.get('video_url'))
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+    try:
         price = Decimal(str(data.get('price', 0)))
         if not price.is_finite() or price < 0 or price > Decimal('99999999.99') or price != price.quantize(Decimal('0.01')):
             raise InvalidOperation
@@ -249,6 +315,7 @@ def create_song():
         genre=data.get('genre'),
         price=price,
         audio_url=audio_key,
+        video_url=video_key,
         duration=duration,
     )
     db.session.add(song)
@@ -267,6 +334,11 @@ def update_song(song_id):
     if not song:
         return jsonify({'error': 'Song not found'}), 404
     data = request.get_json(silent=True) or {}
+    if 'video_url' in data:
+        try:
+            song.video_url = validate_video_key(data['video_url'])
+        except ValueError as error:
+            return jsonify({'error': str(error)}), 400
     for field in ('title', 'artist', 'album', 'genre'):
         if field in data:
             if field in ('title', 'artist') and (not isinstance(data[field], str) or not data[field].strip()):
@@ -295,6 +367,122 @@ def update_song(song_id):
     return jsonify({'message': 'Song updated successfully', 'song': song.to_dict()}), 200
 
 
+@songs_bp.route('/admin/songs/<int:song_id>/export', methods=['POST'])
+@jwt_required()
+@admin_required
+def export_song_mp4(song_id):
+    song = db.session.get(Song, song_id)
+    if song is None:
+        return jsonify({'error': 'Song not found'}), 404
+
+    ffmpeg = shutil.which('ffmpeg')
+    if not ffmpeg:
+        return jsonify({'error': 'MP4 export is unavailable: FFmpeg is not installed on the server'}), 503
+    ffprobe = shutil.which('ffprobe')
+    if not ffprobe:
+        ffprobe_name = 'ffprobe.exe' if os.name == 'nt' else 'ffprobe'
+        ffprobe = os.path.join(os.path.dirname(ffmpeg), ffprobe_name)
+    if not os.path.isfile(ffprobe):
+        return jsonify({'error': 'MP4 export is unavailable: FFprobe is not installed on the server'}), 503
+
+    data = request.get_json(silent=True) or {}
+    bpm_value = data.get('bpm')
+    try:
+        bpm = float(bpm_value) if bpm_value not in (None, '') else None
+        if bpm is not None and (not math.isfinite(bpm) or not 40 <= bpm <= 240):
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({'error': 'BPM must be between 40 and 240, or omitted for automatic analysis'}), 400
+
+    from app.routes.upload import create_read_url
+
+    temp_dir = tempfile.mkdtemp(prefix='khanhmelody-export-')
+    audio_path = os.path.join(temp_dir, 'audio')
+    video_path = os.path.join(temp_dir, 'background')
+    output_path = os.path.join(temp_dir, 'khanhmelody.mp4')
+    try:
+        with urllib.request.urlopen(
+            song_stream_url(song, as_attachment=True),
+            timeout=60,
+        ) as response:
+            with open(audio_path, 'wb') as output:
+                shutil.copyfileobj(response, output)
+
+        probe = subprocess.run(
+            [
+                ffprobe, '-v', 'error', '-show_entries', 'format=duration',
+                '-of', 'default=noprint_wrappers=1:nokey=1', audio_path,
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=60,
+        )
+        try:
+            duration = float(probe.stdout.strip()) if probe.returncode == 0 else 0
+        except ValueError:
+            duration = 0
+        if not math.isfinite(duration) or duration <= 0:
+            current_app.logger.error('Could not read uploaded audio duration: %s', probe.stderr[-2000:])
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            return jsonify({'error': 'Could not determine the audio duration for MP4 export'}), 422
+
+        bpm = bpm or estimate_audio_bpm(audio_path, ffmpeg)
+        zoom = f"1+0.025*sin(2*PI*on*{bpm:.3f}/(60*30))"
+        if song.video_url:
+            with urllib.request.urlopen(create_read_url(song.video_url), timeout=60) as response:
+                with open(video_path, 'wb') as output:
+                    shutil.copyfileobj(response, output)
+            command = [
+                ffmpeg, '-nostdin', '-y', '-stream_loop', '-1', '-i', video_path,
+                '-i', audio_path, '-map', '0:v:0', '-map', '1:a:0',
+                '-t', f'{duration:.3f}', '-vf',
+                f"scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1280x720:fps=30",
+                '-r', '30', '-c:v', 'libx264', '-preset', 'medium',
+                '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k',
+                '-movflags', '+faststart', output_path,
+            ]
+        else:
+            command = [
+                ffmpeg, '-nostdin', '-y', '-f', 'lavfi', '-i',
+                f'color=c=0x17132a:s=1280x720:r=30:d={duration:.3f}',
+                '-i', audio_path, '-map', '0:v:0', '-map', '1:a:0',
+                '-t', f'{duration:.3f}', '-vf',
+                f"drawgrid=w=160:h=90:t=2:c=0xffffff@0.08,zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1280x720:fps=30",
+                '-r', '30', '-c:v', 'libx264', '-preset', 'medium',
+                '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k',
+                '-movflags', '+faststart', output_path,
+            ]
+
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=max(1800, int(duration * 3)),
+        )
+        if completed.returncode or not os.path.isfile(output_path):
+            current_app.logger.error('MP4 render failed: %s', completed.stderr[-4000:])
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            return jsonify({'error': 'FFmpeg could not render the MP4'}), 500
+
+        safe_title = re.sub(r'[^\w.-]+', '-', song.title).strip('-') or 'khanhmelody'
+        response = send_file(
+            output_path,
+            mimetype='video/mp4',
+            as_attachment=True,
+            download_name=f'{safe_title}.mp4',
+        )
+        response.headers['X-Audio-BPM'] = str(bpm)
+        response.headers['X-Audio-Duration'] = f'{duration:.3f}'
+        response.call_on_close(lambda: shutil.rmtree(temp_dir, ignore_errors=True))
+        return response
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        current_app.logger.exception('MP4 export failed')
+        return jsonify({'error': 'Could not export the MP4'}), 500
+
+
 @songs_bp.route('/admin/songs/<int:song_id>', methods=['DELETE'])
 @jwt_required()
 @admin_required
@@ -309,6 +497,12 @@ def delete_song(song_id):
         except (RuntimeError, ValueError):
             current_app.logger.exception('Failed to delete song object from R2')
             return jsonify({'error': 'Could not remove song from storage'}), 503
+    if song.video_url:
+        try:
+            delete_object(song.video_url)
+        except (RuntimeError, ValueError):
+            current_app.logger.exception('Failed to delete video object from R2')
+            return jsonify({'error': 'Could not remove video from storage'}), 503
     db.session.delete(song)
     db.session.commit()
     catalog_error = publish_catalog_response()

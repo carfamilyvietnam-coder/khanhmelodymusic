@@ -301,6 +301,8 @@ function renderAdminSongs() {
       <label>Thể loại<input name="genre" maxlength="50" /></label>
       <label>Giá tải<select name="price"><option value="50000">50.000đ</option><option value="0">Miễn phí</option></select></label>
       <label class="file-field">Tệp âm thanh<input name="file" type="file" accept=".mp3,.wav,.ogg,.m4a,.flac,audio/*" required /></label>
+      <label class="file-field">Nền video tùy chỉnh (không bắt buộc)<input name="video_file" type="file" accept=".mp4,.webm,.mov,video/*" /></label>
+      <label>Nhịp BPM (để trống tự phân tích)<input name="bpm" type="number" min="40" max="240" step="1" placeholder="Tự động" /></label>
       <button class="primary-button" type="submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Đang tải lên…' : 'Tải lên và đăng bài'}</button>
     </form>
   </div>
@@ -330,7 +332,7 @@ function renderAdminSongs() {
     }).join('')}</tbody></table></div>
   </div>
   <div class="admin-panel"><h2>Danh sách bài hát (${state.adminSongs.length})</h2>
-    ${state.adminSongs.length ? `<div class="table-wrap"><table><thead><tr><th>Bài hát</th><th>Ca sĩ</th><th>Giá</th><th>Lượt nghe</th><th>Lượt tải</th><th></th></tr></thead><tbody>${state.adminSongs.map((song) => `<tr><td>${escapeHtml(song.title)}</td><td>${escapeHtml(song.artist)}</td><td>${Number(song.price) ? money(PRICE) : 'Miễn phí'}</td><td>${Number(song.play_count || 0).toLocaleString('vi-VN')}</td><td>${Number(song.download_count || 0).toLocaleString('vi-VN')}</td><td><button class="danger-button" data-action="delete-song" data-id="${song.id}">Xóa</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Chưa có bài hát. Tải bài đầu tiên bằng biểu mẫu phía trên.</p>'}
+    ${state.adminSongs.length ? `<div class="table-wrap"><table><thead><tr><th>Bài hát</th><th>Ca sĩ</th><th>Giá</th><th>Lượt nghe</th><th>Lượt tải</th><th></th></tr></thead><tbody>${state.adminSongs.map((song) => `<tr><td>${escapeHtml(song.title)}</td><td>${escapeHtml(song.artist)}</td><td>${Number(song.price) ? money(PRICE) : 'Miễn phí'}</td><td>${Number(song.play_count || 0).toLocaleString('vi-VN')}</td><td>${Number(song.download_count || 0).toLocaleString('vi-VN')}</td><td><button class="primary-button" data-action="export-song" data-id="${song.id}" ${state.busy ? 'disabled' : ''}>Xuất MP4</button> <button class="danger-button" data-action="delete-song" data-id="${song.id}">Xóa</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Chưa có bài hát. Tải bài đầu tiên bằng biểu mẫu phía trên.</p>'}
   </div>`
 }
 
@@ -616,6 +618,7 @@ async function openLocalAdminSession() {
 
 async function uploadSong(form) {
   const file = form.elements.namedItem('file').files[0]
+  const videoFile = form.elements.namedItem('video_file').files[0]
   const values = new FormData(form)
   if (!file) return
   state.busy = true
@@ -624,6 +627,13 @@ async function uploadSong(form) {
     const upload = new FormData()
     upload.append('file', file)
     const uploaded = await request('/upload/r2', { method: 'POST', body: upload }, state.adminToken)
+    let videoKey = null
+    if (videoFile) {
+      const videoUpload = new FormData()
+      videoUpload.append('file', videoFile)
+      const uploadedVideo = await request('/upload/r2', { method: 'POST', body: videoUpload }, state.adminToken)
+      videoKey = uploadedVideo.objectKey
+    }
     await request('/admin/songs', {
       method: 'POST',
       body: JSON.stringify({
@@ -633,6 +643,7 @@ async function uploadSong(form) {
         genre: String(values.get('genre') || '').trim(),
         price: Number(values.get('price')),
         audio_url: uploaded.objectKey,
+        video_url: videoKey,
       }),
     }, state.adminToken)
     state.busy = false
@@ -788,6 +799,43 @@ async function handleClick(event) {
     await shareSong(button.dataset.id)
   } else if (action === 'download') {
     openDownload(Number(button.dataset.id))
+  } else if (action === 'export-song') {
+    const song = state.adminSongs.find((item) => Number(item.id) === Number(button.dataset.id))
+    if (!song) return
+    const form = document.querySelector('#upload-form')
+    const bpmValue = form?.elements.namedItem('bpm')?.value
+    state.busy = true
+    renderAdmin()
+    try {
+      const response = await fetch(`${API_BASE}/admin/songs/${song.id}/export`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${state.adminToken}`,
+        },
+        body: JSON.stringify({ bpm: bpmValue ? Number(bpmValue) : null }),
+      })
+      if (!response.ok) {
+        const result = await response.json().catch(() => null)
+        throw new Error(result?.error || `Không thể xuất MP4 (HTTP ${response.status}).`)
+      }
+      const blob = await response.blob()
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = `${song.title}.mp4`
+      document.body.append(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(objectUrl)
+      state.busy = false
+      renderAdmin()
+      notify(`Đã xuất MP4${response.headers.get('X-Audio-BPM') ? ` · ${response.headers.get('X-Audio-BPM')} BPM` : ''}.`)
+    } catch (error) {
+      state.busy = false
+      renderAdmin()
+      notify(error.message)
+    }
   } else if (action === 'admin-tab') {
     state.adminTab = button.dataset.tab
     state.revenue = null

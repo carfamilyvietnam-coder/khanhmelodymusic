@@ -20,6 +20,9 @@ ALLOWED_TYPES = {
     'ogg': ('audio', 'audio/ogg'),
     'm4a': ('audio', 'audio/mp4'),
     'flac': ('audio', 'audio/flac'),
+    'mp4': ('video', 'video/mp4'),
+    'webm': ('video', 'video/webm'),
+    'mov': ('video', 'video/quicktime'),
     'jpg': ('covers', 'image/jpeg'),
     'jpeg': ('covers', 'image/jpeg'),
     'png': ('covers', 'image/png'),
@@ -48,8 +51,8 @@ def normalize_audio_key(file_reference):
     public_url = current_app.config.get('R2_PUBLIC_URL', '').rstrip('/')
     if public_url and file_reference.startswith(public_url + '/'):
         file_reference = file_reference[len(public_url) + 1:]
-    if not file_reference.startswith(('audio/', 'songs/')) or '..' in file_reference or file_reference.startswith('/'):
-        raise ValueError('Invalid audio object key')
+    if not file_reference.startswith(('audio/', 'songs/', 'video/')) or '..' in file_reference or file_reference.startswith('/'):
+        raise ValueError('Invalid media object key')
     return file_reference
 
 
@@ -75,7 +78,8 @@ def delete_object(file_reference):
     config = current_app.config
     try:
         client = get_r2_client()
-        delete_hls(file_reference, client=client)
+        if key.startswith(('audio/', 'songs/')):
+            delete_hls(file_reference, client=client)
         client.delete_object(Bucket=config['R2_BUCKET_NAME'], Key=key)
     except (BotoCoreError, ClientError, RuntimeError) as error:
         raise RuntimeError('Could not delete storage object') from error
@@ -188,7 +192,7 @@ def delete_from_r2():
     data = request.get_json(silent=True) or {}
     object_key = data.get('objectKey')
     try:
-        if not isinstance(object_key, str) or not object_key.startswith(('audio/', 'covers/')):
+        if not isinstance(object_key, str) or not object_key.startswith(('audio/', 'covers/', 'video/')):
             raise ValueError('Invalid storage object key')
         if '..' in object_key or object_key.startswith('/'):
             raise ValueError('Invalid storage object key')

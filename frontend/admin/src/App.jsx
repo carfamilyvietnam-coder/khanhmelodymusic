@@ -482,6 +482,43 @@ function SongManagement() {
     }
   }
 
+  const handleExport = async (song) => {
+    const bpmInput = window.prompt('Nhập BPM (40–240), hoặc để trống để tự phân tích nhịp:', '')
+    if (bpmInput === null) return
+    const bpm = bpmInput.trim() ? Number(bpmInput) : null
+    if (bpm !== null && (!Number.isFinite(bpm) || bpm < 40 || bpm > 240)) {
+      toast.error('BPM phải nằm trong khoảng 40–240')
+      return
+    }
+
+    try {
+      const token = localStorage.getItem('token')
+      const response = await axios.post(`${API_BASE}/admin/songs/${song.id}/export`, { bpm }, {
+        headers: { Authorization: `Bearer ${token}` },
+        responseType: 'blob',
+      })
+      const url = window.URL.createObjectURL(response.data)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `${song.title}.mp4`
+      document.body.append(anchor)
+      anchor.click()
+      anchor.remove()
+      window.URL.revokeObjectURL(url)
+      toast.success(`MP4 đã xuất${response.headers['x-audio-bpm'] ? ` · ${response.headers['x-audio-bpm']} BPM` : ''}`)
+    } catch (error) {
+      let message = error.response?.data?.error
+      if (error.response?.data instanceof Blob) {
+        try {
+          message = JSON.parse(await error.response.data.text()).error
+        } catch {
+          message = null
+        }
+      }
+      toast.error(message || error.message || 'Không thể xuất MP4')
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -543,6 +580,7 @@ function SongManagement() {
                 <span className="text-gray-400 text-xs">Private R2 audio</span>
               </td>
               <td className="p-3">
+                <button onClick={() => handleExport(song)} className="bg-green-600 px-3 py-1 rounded mr-2 hover:bg-green-700">Xuất MP4</button>
                 <button onClick={() => { setEditingSong(song); setShowModal(true) }} className="bg-blue-600 px-3 py-1 rounded mr-2 hover:bg-blue-700">Edit</button>
                 <button onClick={() => handleDelete(song.id)} className="bg-red-600 px-3 py-1 rounded hover:bg-red-700">Delete</button>
               </td>
@@ -579,6 +617,7 @@ function SongManagement() {
 function SongModal({ song, onClose, onSave }) {
   const [formData, setFormData] = useState(song || { title: '', artist: '', album: '', genre: '', price: 50000, audio_url: '' })
   const [audioFile, setAudioFile] = useState(null)
+  const [videoFile, setVideoFile] = useState(null)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -590,9 +629,11 @@ function SongModal({ song, onClose, onSave }) {
       } else {
         if (!audioFile) throw new Error('Choose an audio file to upload')
         const audioKey = await uploadToR2(audioFile, token)
+        const videoKey = videoFile ? await uploadToR2(videoFile, token) : null
         await axios.post(`${API_BASE}/admin/songs`, {
           ...formData,
           audio_url: audioKey,
+          video_url: videoKey,
         }, { headers: { Authorization: `Bearer ${token}` } })
         toast.success('Song uploaded successfully')
       }
@@ -647,13 +688,22 @@ function SongModal({ song, onClose, onSave }) {
             required
           />
           {!song && (
-            <input
-              type="file"
-              accept=".mp3,.wav,.ogg,.m4a,.flac,audio/*"
-              onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
-              className="w-full p-3 rounded bg-gray-700 text-white"
-              required
-            />
+            <>
+              <input
+                type="file"
+                accept=".mp3,.wav,.ogg,.m4a,.flac,audio/*"
+                onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
+                className="w-full p-3 rounded bg-gray-700 text-white"
+                required
+              />
+              <label className="block text-xs text-gray-300">Nền video tùy chỉnh (không bắt buộc)</label>
+              <input
+                type="file"
+                accept=".mp4,.webm,.mov,video/*"
+                onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
+                className="w-full p-3 rounded bg-gray-700 text-white"
+              />
+            </>
           )}
           <div className="flex gap-4">
             <button type="submit" className="flex-1 bg-pink-600 py-2 rounded hover:bg-pink-700">Save</button>
