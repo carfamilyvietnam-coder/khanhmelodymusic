@@ -394,6 +394,11 @@ def export_song_mp4(song_id):
     except (TypeError, ValueError):
         return jsonify({'error': 'BPM must be between 40 and 240, or omitted for automatic analysis'}), 400
 
+    try:
+        video_key = validate_video_key(data['video_url']) if 'video_url' in data else validate_video_key(song.video_url)
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+
     from app.routes.upload import create_read_url
 
     temp_dir = tempfile.mkdtemp(prefix='khanhmelody-export-')
@@ -429,30 +434,33 @@ def export_song_mp4(song_id):
 
         bpm = bpm or estimate_audio_bpm(audio_path, ffmpeg)
         zoom = f"1+0.025*sin(2*PI*on*{bpm:.3f}/(60*30))"
-        if song.video_url:
-            with urllib.request.urlopen(create_read_url(song.video_url), timeout=60) as response:
+        if video_key:
+            with urllib.request.urlopen(create_read_url(video_key), timeout=60) as response:
                 with open(video_path, 'wb') as output:
                     shutil.copyfileobj(response, output)
-            command = [
-                ffmpeg, '-nostdin', '-y', '-stream_loop', '-1', '-i', video_path,
-                '-i', audio_path, '-map', '0:v:0', '-map', '1:a:0',
-                '-t', f'{duration:.3f}', '-vf',
-                f"scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1280x720:fps=30",
-                '-r', '30', '-c:v', 'libx264', '-preset', 'medium',
-                '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k',
-                '-movflags', '+faststart', output_path,
-            ]
+            background_input = [ffmpeg, '-nostdin', '-y', '-stream_loop', '-1', '-i', video_path]
+            background_filter = 'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30'
         else:
-            command = [
+            background_input = [
                 ffmpeg, '-nostdin', '-y', '-f', 'lavfi', '-i',
                 f'color=c=0x17132a:s=1280x720:r=30:d={duration:.3f}',
-                '-i', audio_path, '-map', '0:v:0', '-map', '1:a:0',
-                '-t', f'{duration:.3f}', '-vf',
-                f"drawgrid=w=160:h=90:t=2:c=0xffffff@0.08,zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1280x720:fps=30",
-                '-r', '30', '-c:v', 'libx264', '-preset', 'medium',
-                '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k',
-                '-movflags', '+faststart', output_path,
             ]
+            background_filter = 'drawgrid=w=160:h=90:t=2:c=0xffffff@0.08'
+
+        filter_complex = (
+            f"[0:v]{background_filter},zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':"
+            "y='ih/2-(ih/zoom/2)':d=1:s=1280x720:fps=30[base];"
+            "[1:a]showwaves=s=1280x160:mode=cline:rate=30:colors=0xf5a1bc@0.9:"
+            "scale=sqrt,format=rgba[wave];"
+            "[base][wave]overlay=0:H-h-40:shortest=1,format=yuv420p[v]"
+        )
+        command = [
+            *background_input, '-i', audio_path,
+            '-filter_complex', filter_complex, '-map', '[v]', '-map', '1:a:0',
+            '-t', f'{duration:.3f}', '-r', '30', '-c:v', 'libx264',
+            '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+            '-b:a', '192k', '-movflags', '+faststart', output_path,
+        ]
 
         completed = subprocess.run(
             command,

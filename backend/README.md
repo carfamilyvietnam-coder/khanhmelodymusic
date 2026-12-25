@@ -37,6 +37,7 @@ Yêu cầu tải của khách được lưu cùng số điện thoại để Adm
 - **RESTful API**: Thiết kế API RESTful chuẩn
 - **PostgreSQL Database**: Cơ sở dữ liệu quan hệ mạnh mẽ
 - **Cloudflare R2 Integration**: Lưu trữ file trên R2
+- **MP4 Music Export**: Chọn nền đồ họa KhanhMelody hoặc video tải lên, tự lặp theo độ dài bài hát và đồng bộ sóng hình ảnh với âm thanh/nhịp BPM
 - **TikTok Content Posting API**: Admin tạo video dọc từ bài hát, chống đăng trùng theo SHA-256, đăng riêng tư và tự dọn MP4 sau 24 giờ (cần cấu hình ứng dụng TikTok trước; xem [hướng dẫn tích hợp](README_TIKTOK.md))
 - **CORS Support**: Hỗ trợ cross-origin requests
 - **Database Migrations**: Quản lý schema với Flask-Migrate
@@ -306,6 +307,17 @@ Authorization: Bearer <token>
   "title": "Title Updated",
   "artist": "Artist Updated",
   "price": 60000
+}
+```
+
+#### POST /api/admin/songs/:id/export
+Xuất bài hát thành MP4 (Admin only). Có thể chọn nền mặc định bằng `video_url: null`, dùng video đã gắn với bài hát bằng cách bỏ qua `video_url`, hoặc truyền object key `video/...` của video nền đã tải lên. Video nền ngắn hơn bài hát sẽ tự lặp đến hết thời lượng; để `bpm` là `null` hoặc bỏ qua để backend phân tích nhịp tự động.
+
+**Request Body:**
+```json
+{
+  "video_url": null,
+  "bpm": null
 }
 ```
 

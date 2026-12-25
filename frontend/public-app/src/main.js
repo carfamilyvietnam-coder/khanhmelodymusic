@@ -40,6 +40,8 @@ const state = {
   wallets: [],
   revenue: null,
   visitSummary: null,
+  exportSong: null,
+  exportPreviewUrl: '',
   toast: '',
 }
 
@@ -259,7 +261,31 @@ function renderAdmin() {
     <main class="admin-main"><div class="admin-title"><div><p class="eyebrow">TRUNG TÂM QUẢN TRỊ</p><h1>Quản lý KhanhMelody</h1></div><button class="quiet-button" data-action="admin-refresh">Làm mới</button></div>
       <div class="admin-tabs">${Object.entries(tabNames).map(([id, name]) => `<button class="${state.adminTab === id ? 'selected' : ''}" data-action="admin-tab" data-tab="${id}">${name}</button>`).join('')}</div>
       <section id="admin-content">${renderAdminContent()}</section>
-    </main><div id="toast" class="toast" role="status" hidden></div></div>`
+    </main><div id="toast" class="toast" role="status" hidden></div></div>${renderExportDialog()}`
+}
+
+function renderExportDialog() {
+  const song = state.exportSong
+  if (!song) return ''
+  return `<div class="modal-backdrop">
+    <form id="export-form" class="export-card" data-song-id="${song.id}">
+      <button type="button" class="modal-close" data-action="close-export" aria-label="Đóng">×</button>
+      <p class="eyebrow">TẠO VIDEO ÂM NHẠC</p>
+      <h2>Xuất MP4: ${escapeHtml(song.title)}</h2>
+      <p class="muted">Chọn nền trước khi xuất. Video ngắn sẽ tự lặp theo thời lượng bài hát; hình ảnh được đồng bộ nhịp và sóng âm.</p>
+      <fieldset class="export-backgrounds">
+        <legend>Nền video</legend>
+        <label><input type="radio" name="background_mode" value="default" checked /> Nền mặc định KhanhMelody</label>
+        ${song.video_url ? '<label><input type="radio" name="background_mode" value="saved" /> Dùng video nền đã lưu cho bài hát</label>' : ''}
+        <label><input type="radio" name="background_mode" value="upload" /> Tải video nền mới lên</label>
+      </fieldset>
+      <label class="file-field export-field">Chọn video nền<input id="export-video-file" name="video_file" type="file" accept=".mp4,.webm,.mov,video/*" /></label>
+      <div id="export-video-preview" class="export-video-preview" hidden></div>
+      <label class="export-field">Nhịp BPM (để trống tự phân tích từ nhạc)<input name="bpm" type="number" min="40" max="240" step="1" placeholder="Tự động" /></label>
+      <p class="export-progress muted" aria-live="polite"></p>
+      <button class="primary-button full-width" type="submit">Chuyển bài hát sang MP4</button>
+    </form>
+  </div>`
 }
 
 function clearAdminSession() {
@@ -302,7 +328,6 @@ function renderAdminSongs() {
       <label>Giá tải<select name="price"><option value="50000">50.000đ</option><option value="0">Miễn phí</option></select></label>
       <label class="file-field">Tệp âm thanh<input name="file" type="file" accept=".mp3,.wav,.ogg,.m4a,.flac,audio/*" required /></label>
       <label class="file-field">Nền video tùy chỉnh (không bắt buộc)<input name="video_file" type="file" accept=".mp4,.webm,.mov,video/*" /></label>
-      <label>Nhịp BPM (để trống tự phân tích)<input name="bpm" type="number" min="40" max="240" step="1" placeholder="Tự động" /></label>
       <button class="primary-button" type="submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Đang tải lên…' : 'Tải lên và đăng bài'}</button>
     </form>
   </div>
@@ -802,40 +827,12 @@ async function handleClick(event) {
   } else if (action === 'export-song') {
     const song = state.adminSongs.find((item) => Number(item.id) === Number(button.dataset.id))
     if (!song) return
-    const form = document.querySelector('#upload-form')
-    const bpmValue = form?.elements.namedItem('bpm')?.value
-    state.busy = true
+    closeExportDialog()
+    state.exportSong = song
     renderAdmin()
-    try {
-      const response = await fetch(`${API_BASE}/admin/songs/${song.id}/export`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${state.adminToken}`,
-        },
-        body: JSON.stringify({ bpm: bpmValue ? Number(bpmValue) : null }),
-      })
-      if (!response.ok) {
-        const result = await response.json().catch(() => null)
-        throw new Error(result?.error || `Không thể xuất MP4 (HTTP ${response.status}).`)
-      }
-      const blob = await response.blob()
-      const objectUrl = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = objectUrl
-      link.download = `${song.title}.mp4`
-      document.body.append(link)
-      link.click()
-      link.remove()
-      URL.revokeObjectURL(objectUrl)
-      state.busy = false
-      renderAdmin()
-      notify(`Đã xuất MP4${response.headers.get('X-Audio-BPM') ? ` · ${response.headers.get('X-Audio-BPM')} BPM` : ''}.`)
-    } catch (error) {
-      state.busy = false
-      renderAdmin()
-      notify(error.message)
-    }
+  } else if (action === 'close-export') {
+    closeExportDialog()
+    renderAdmin()
   } else if (action === 'admin-tab') {
     state.adminTab = button.dataset.tab
     state.revenue = null
@@ -903,6 +900,83 @@ async function handleSubmit(event) {
   } else if (form.id === 'upload-form') {
     if (!form.reportValidity()) return
     await uploadSong(form)
+  } else if (form.id === 'export-form') {
+    await exportSong(form)
+  }
+}
+
+function closeExportDialog() {
+  if (state.exportPreviewUrl) URL.revokeObjectURL(state.exportPreviewUrl)
+  state.exportPreviewUrl = ''
+  state.exportSong = null
+}
+
+async function exportSong(form) {
+  const song = state.adminSongs.find((item) => Number(item.id) === Number(form.dataset.songId))
+  if (!song) return
+  const values = new FormData(form)
+  const mode = values.get('background_mode')
+  const videoFile = form.elements.namedItem('video_file').files[0]
+  const bpmValue = String(values.get('bpm') || '').trim()
+  if (mode === 'upload' && !videoFile) {
+    notify('Hãy chọn video nền cần tải lên.')
+    return
+  }
+  if (mode === 'saved' && !song.video_url) {
+    notify('Bài hát này chưa có video nền đã lưu.')
+    return
+  }
+  state.busy = true
+  const submit = form.querySelector('[type="submit"]')
+  const progress = form.querySelector('.export-progress')
+  submit.disabled = true
+  progress.textContent = 'Đang chuẩn bị video nền…'
+  try {
+    let videoUrl = mode === 'saved' ? song.video_url : null
+    if (mode === 'upload') {
+      const upload = new FormData()
+      upload.append('file', videoFile)
+      const uploadedVideo = await request('/upload/r2', { method: 'POST', body: upload }, state.adminToken)
+      videoUrl = uploadedVideo.objectKey
+      await request(`/admin/songs/${song.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ video_url: videoUrl }),
+      }, state.adminToken)
+      song.video_url = videoUrl
+    }
+
+    progress.textContent = 'Đang phân tích nhịp và kết xuất MP4…'
+    const response = await fetch(`${API_BASE}/admin/songs/${song.id}/export`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${state.adminToken}`,
+      },
+      body: JSON.stringify({ bpm: bpmValue ? Number(bpmValue) : null, video_url: videoUrl }),
+    })
+    if (!response.ok) {
+      const result = await response.json().catch(() => null)
+      throw new Error(result?.error || `Không thể xuất MP4 (HTTP ${response.status}).`)
+    }
+    const blob = await response.blob()
+    const objectUrl = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = `${song.title}.mp4`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(objectUrl)
+    const bpm = response.headers.get('X-Audio-BPM')
+    state.busy = false
+    closeExportDialog()
+    renderAdmin()
+    notify(`Đã xuất MP4${bpm ? ` · ${bpm} BPM` : ''}.`)
+  } catch (error) {
+    state.busy = false
+    submit.disabled = false
+    progress.textContent = ''
+    notify(error.message)
   }
 }
 
@@ -935,6 +1009,19 @@ function isAdminRoute() {
 root.addEventListener('click', (event) => { handleClick(event) })
 root.addEventListener('submit', (event) => { handleSubmit(event) })
 root.addEventListener('change', (event) => {
+  const videoInput = event.target.closest('#export-video-file')
+  if (videoInput) {
+    const preview = root.querySelector('#export-video-preview')
+    if (state.exportPreviewUrl) URL.revokeObjectURL(state.exportPreviewUrl)
+    state.exportPreviewUrl = videoInput.files[0] ? URL.createObjectURL(videoInput.files[0]) : ''
+    const uploadMode = root.querySelector('input[name="background_mode"][value="upload"]')
+    if (videoInput.files[0] && uploadMode) uploadMode.checked = true
+    preview.hidden = !state.exportPreviewUrl
+    preview.innerHTML = state.exportPreviewUrl
+      ? `<video src="${state.exportPreviewUrl}" controls muted playsinline preload="metadata"></video>`
+      : ''
+    return
+  }
   const radio = event.target.closest('input[type="radio"][data-song-id]')
   if (!radio) return
   state.tiktokActions[radio.dataset.songId] = radio.value
