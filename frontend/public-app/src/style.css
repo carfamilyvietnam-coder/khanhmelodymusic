@@ -42,6 +42,21 @@
 .export-card input[type=file]{font-size:11px}
 .export-backgrounds{border:1px solid #ffffff18;border-radius:10px;padding:8px 13px 10px;margin:18px 0}
 .export-backgrounds legend{padding:0 6px;color:#f5c2d4;font-size:12px}
+.export-card .export-choice{display:flex;align-items:center;gap:12px;padding:12px;margin:7px 0;border:1px solid #ffffff20;border-radius:10px;cursor:pointer}
+.export-choice:has(input:checked){border-color:#f5a1bc;background:#f5a1bc0c}
+.export-choice span{display:flex;flex-direction:column;gap:4px}
+.export-choice strong{color:#f8f8fc;font-size:13px}
+.export-choice small{color:var(--muted);font-size:11px}
+.export-default-preview{height:190px;position:relative;display:grid;place-items:center;overflow:hidden;border:1px solid #ffffff18;border-radius:12px;background:radial-gradient(ellipse at 75% 4%,#493365 0,transparent 60%),#101118}
+.export-default-preview>strong{position:absolute;left:20px;top:16px;font:800 16px Manrope,sans-serif;letter-spacing:-.6px}
+.export-default-preview>strong span{color:var(--pink)}
+.preview-vinyl{width:140px;height:140px;display:grid;place-items:center;border-radius:50%;background:repeating-radial-gradient(circle,#24202e 0 2px,#14141c 3px 6px);box-shadow:0 15px 35px #0008,0 0 30px #bd9cff35;animation:rotate 24s linear infinite}
+.preview-vinyl span{width:48px;height:48px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(135deg,#f0a0bb,#b59dff);color:#261a2a;font:800 14px Manrope;box-shadow:0 0 0 6px #17151e}
+.preview-equalizer{position:absolute;bottom:17px;display:flex;align-items:center;gap:5px}
+.preview-equalizer i{width:4px;height:12px;border-radius:5px;background:#d3a9ed;animation:eq .8s infinite alternate}
+.preview-equalizer i:nth-child(2n){height:23px;animation-delay:.2s}
+.preview-equalizer i:nth-child(3n){height:16px;animation-delay:.4s}
+.export-default-preview[hidden],.export-video-preview[hidden],.export-field[hidden],#export-saved-video-note[hidden]{display:none}
 .export-video-preview{margin:12px 0}
 .export-video-preview video{display:block;width:100%;max-height:260px;border-radius:10px;background:#101118}
 .export-progress{min-height:18px}

@@ -272,14 +272,15 @@ function renderExportDialog() {
       <button type="button" class="modal-close" data-action="close-export" aria-label="Đóng">×</button>
       <p class="eyebrow">TẠO VIDEO ÂM NHẠC</p>
       <h2>Xuất MP4: ${escapeHtml(song.title)}</h2>
-      <p class="muted">Chọn nền trước khi xuất. Video ngắn sẽ tự lặp theo thời lượng bài hát; hình ảnh được đồng bộ nhịp và sóng âm.</p>
+      <p class="muted">Chọn một trong hai hình nền. Video ngắn tự lặp đến hết bài; chuyển động theo nhịp và sóng âm đồng bộ trực tiếp với bản nhạc.</p>
       <fieldset class="export-backgrounds">
         <legend>Nền video</legend>
-        <label><input type="radio" name="background_mode" value="default" checked /> Nền mặc định KhanhMelody</label>
-        ${song.video_url ? '<label><input type="radio" name="background_mode" value="saved" /> Dùng video nền đã lưu cho bài hát</label>' : ''}
-        <label><input type="radio" name="background_mode" value="upload" /> Tải video nền mới lên</label>
+        <label class="export-choice"><input type="radio" name="background_mode" value="default" checked /><span><strong>Nền mặc định KhanhMelody</strong><small>Đĩa than, màu sắc và sóng nhạc theo giao diện website</small></span></label>
+        <label class="export-choice"><input type="radio" name="background_mode" value="upload" /><span><strong>Dùng video của bạn</strong><small>${song.video_url ? 'Đang có video nền đã lưu; chọn tệp mới để thay thế' : 'Tải video nền lên thiết bị của bạn'}</small></span></label>
       </fieldset>
-      <label class="file-field export-field">Chọn video nền<input id="export-video-file" name="video_file" type="file" accept=".mp4,.webm,.mov,video/*" /></label>
+      <div id="export-default-preview" class="export-default-preview"><div class="preview-vinyl"><span>KM</span></div><div class="preview-equalizer"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><strong>Khanh<span>Melody</span></strong></div>
+      <label class="file-field export-field" id="export-video-field" hidden>Chọn video nền<input id="export-video-file" name="video_file" type="file" accept=".mp4,.webm,.mov,video/*" /></label>
+      ${song.video_url ? '<p id="export-saved-video-note" class="muted" hidden>Đã có video nền riêng được lưu cho bài hát; nếu không chọn tệp mới, video đã lưu sẽ được sử dụng.</p>' : ''}
       <div id="export-video-preview" class="export-video-preview" hidden></div>
       <label class="export-field">Nhịp BPM (để trống tự phân tích từ nhạc)<input name="bpm" type="number" min="40" max="240" step="1" placeholder="Tự động" /></label>
       <p class="export-progress muted" aria-live="polite"></p>
@@ -901,6 +902,7 @@ async function handleSubmit(event) {
     if (!form.reportValidity()) return
     await uploadSong(form)
   } else if (form.id === 'export-form') {
+    if (!form.reportValidity()) return
     await exportSong(form)
   }
 }
@@ -918,12 +920,8 @@ async function exportSong(form) {
   const mode = values.get('background_mode')
   const videoFile = form.elements.namedItem('video_file').files[0]
   const bpmValue = String(values.get('bpm') || '').trim()
-  if (mode === 'upload' && !videoFile) {
+  if (mode === 'upload' && !videoFile && !song.video_url) {
     notify('Hãy chọn video nền cần tải lên.')
-    return
-  }
-  if (mode === 'saved' && !song.video_url) {
-    notify('Bài hát này chưa có video nền đã lưu.')
     return
   }
   state.busy = true
@@ -932,8 +930,8 @@ async function exportSong(form) {
   submit.disabled = true
   progress.textContent = 'Đang chuẩn bị video nền…'
   try {
-    let videoUrl = mode === 'saved' ? song.video_url : null
-    if (mode === 'upload') {
+    let videoUrl = mode === 'upload' ? song.video_url : null
+    if (mode === 'upload' && videoFile) {
       const upload = new FormData()
       upload.append('file', videoFile)
       const uploadedVideo = await request('/upload/r2', { method: 'POST', body: upload }, state.adminToken)
@@ -1012,6 +1010,9 @@ root.addEventListener('change', (event) => {
   const videoInput = event.target.closest('#export-video-file')
   if (videoInput) {
     const preview = root.querySelector('#export-video-preview')
+    const defaultPreview = root.querySelector('#export-default-preview')
+    const videoField = root.querySelector('#export-video-field')
+    const savedVideoNote = root.querySelector('#export-saved-video-note')
     if (state.exportPreviewUrl) URL.revokeObjectURL(state.exportPreviewUrl)
     state.exportPreviewUrl = videoInput.files[0] ? URL.createObjectURL(videoInput.files[0]) : ''
     const uploadMode = root.querySelector('input[name="background_mode"][value="upload"]')
@@ -1020,6 +1021,20 @@ root.addEventListener('change', (event) => {
     preview.innerHTML = state.exportPreviewUrl
       ? `<video src="${state.exportPreviewUrl}" controls muted playsinline preload="metadata"></video>`
       : ''
+    defaultPreview.hidden = Boolean(videoInput.files[0])
+    videoField.hidden = root.querySelector('input[name="background_mode"]:checked')?.value !== 'upload'
+    if (savedVideoNote) savedVideoNote.hidden = videoField.hidden || Boolean(videoInput.files[0])
+    return
+  }
+  const backgroundMode = event.target.closest('input[name="background_mode"]')
+  if (backgroundMode) {
+    const upload = backgroundMode.value === 'upload'
+    root.querySelector('#export-default-preview').hidden = upload
+    root.querySelector('#export-video-field').hidden = !upload
+    const preview = root.querySelector('#export-video-preview')
+    preview.hidden = !upload || !state.exportPreviewUrl
+    const savedVideoNote = root.querySelector('#export-saved-video-note')
+    if (savedVideoNote) savedVideoNote.hidden = !upload || Boolean(state.exportPreviewUrl)
     return
   }
   const radio = event.target.closest('input[type="radio"][data-song-id]')

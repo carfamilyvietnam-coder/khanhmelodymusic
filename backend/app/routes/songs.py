@@ -71,6 +71,10 @@ def publish_catalog_response():
 
 
 def estimate_audio_bpm(audio_path, ffmpeg):
+    return analyze_audio_rhythm(audio_path, ffmpeg)[0]
+
+
+def analyze_audio_rhythm(audio_path, ffmpeg):
     result = subprocess.run(
         [
             ffmpeg, '-nostdin', '-v', 'error', '-i', audio_path, '-vn',
@@ -108,7 +112,84 @@ def estimate_audio_bpm(audio_path, ffmpeg):
             best_lag, best_score = lag, score
     if best_lag == 0 or best_score <= 0:
         raise RuntimeError('Could not estimate a steady audio rhythm')
-    return round(6000 / best_lag)
+    phase_scores = [
+        sum(onset[index] for index in range(phase, len(onset), best_lag))
+        for phase in range(best_lag)
+    ]
+    beat_phase = phase_scores.index(max(phase_scores)) / 100
+    return round(6000 / best_lag), beat_phase
+
+
+def create_default_background(output_path):
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+    width, height = 1280, 720
+    image = Image.new('RGB', (width, height))
+    draw = ImageDraw.Draw(image)
+    for y in range(height):
+        blend = y / height
+        color = (
+            int(48 - 32 * blend),
+            int(37 - 20 * blend),
+            int(63 - 46 * blend),
+        )
+        draw.line((0, y, width, y), fill=color)
+
+    glow = Image.new('RGBA', (width, height))
+    ImageDraw.Draw(glow).ellipse((590, 45, 1110, 565), fill=(169, 149, 255, 46))
+    image = Image.alpha_composite(image.convert('RGBA'), glow.filter(ImageFilter.GaussianBlur(58)))
+    draw = ImageDraw.Draw(image)
+
+    center_x, center_y = 850, 315
+    radius = 218
+    draw.ellipse(
+        (center_x - radius - 18, center_y - radius - 18,
+         center_x + radius + 18, center_y + radius + 18),
+        fill=(169, 149, 255, 15),
+    )
+    draw.ellipse(
+        (center_x - radius, center_y - radius, center_x + radius, center_y + radius),
+        fill=(13, 13, 20, 255),
+        outline=(255, 255, 255, 45),
+        width=2,
+    )
+    for ring_radius in (184, 151, 118):
+        draw.ellipse(
+            (center_x - ring_radius, center_y - ring_radius,
+             center_x + ring_radius, center_y + ring_radius),
+            outline=(255, 255, 255, 34),
+            width=2,
+        )
+    draw.ellipse(
+        (center_x - 58, center_y - 58, center_x + 58, center_y + 58),
+        fill=(239, 157, 188, 255),
+    )
+    draw.ellipse(
+        (center_x - 14, center_y - 14, center_x + 14, center_y + 14),
+        fill=(37, 27, 43, 255),
+    )
+
+    font_path = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts', 'arial.ttf')
+    try:
+        brand_font = ImageFont.truetype(font_path, 34)
+        mark_font = ImageFont.truetype(font_path, 20)
+    except OSError:
+        brand_font = ImageFont.load_default()
+        mark_font = ImageFont.load_default()
+    draw.text((55, 45), 'KhanhMelody', font=brand_font, fill=(248, 248, 252, 255))
+    draw.text((center_x - 16, center_y - 13), 'KM', font=mark_font, fill=(38, 26, 42, 255))
+
+    equalizer = (24, 44, 66, 38, 72, 51, 32, 62, 42, 76, 48, 30, 58, 37, 69, 45)
+    bar_width, gap, baseline = 9, 9, 625
+    start_x = (width - len(equalizer) * (bar_width + gap)) // 2
+    for index, bar_height in enumerate(equalizer):
+        x = start_x + index * (bar_width + gap)
+        draw.rounded_rectangle(
+            (x, baseline - bar_height, x + bar_width, baseline),
+            radius=4,
+            fill=(211, 169, 237, 210),
+        )
+    image.save(output_path, format='PNG')
 
 
 def validate_video_key(value):
@@ -404,6 +485,7 @@ def export_song_mp4(song_id):
     temp_dir = tempfile.mkdtemp(prefix='khanhmelody-export-')
     audio_path = os.path.join(temp_dir, 'audio')
     video_path = os.path.join(temp_dir, 'background')
+    default_background_path = os.path.join(temp_dir, 'default-background.png')
     output_path = os.path.join(temp_dir, 'khanhmelody.mp4')
     try:
         with urllib.request.urlopen(
@@ -432,8 +514,13 @@ def export_song_mp4(song_id):
             shutil.rmtree(temp_dir, ignore_errors=True)
             return jsonify({'error': 'Could not determine the audio duration for MP4 export'}), 422
 
-        bpm = bpm or estimate_audio_bpm(audio_path, ffmpeg)
-        zoom = f"1+0.025*sin(2*PI*on*{bpm:.3f}/(60*30))"
+        beat_phase = 0
+        if bpm is None:
+            bpm, beat_phase = analyze_audio_rhythm(audio_path, ffmpeg)
+        zoom = (
+            f"1+0.025*(1+cos(2*PI*(on*{bpm:.3f}/(60*30)"
+            f"-{beat_phase:.3f}*{bpm:.3f}/60)))/2"
+        )
         if video_key:
             with urllib.request.urlopen(create_read_url(video_key), timeout=60) as response:
                 with open(video_path, 'wb') as output:
@@ -441,11 +528,12 @@ def export_song_mp4(song_id):
             background_input = [ffmpeg, '-nostdin', '-y', '-stream_loop', '-1', '-i', video_path]
             background_filter = 'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30'
         else:
+            create_default_background(default_background_path)
             background_input = [
-                ffmpeg, '-nostdin', '-y', '-f', 'lavfi', '-i',
-                f'color=c=0x17132a:s=1280x720:r=30:d={duration:.3f}',
+                ffmpeg, '-nostdin', '-y', '-loop', '1', '-framerate', '30',
+                '-i', default_background_path,
             ]
-            background_filter = 'drawgrid=w=160:h=90:t=2:c=0xffffff@0.08'
+            background_filter = 'scale=1280:720,setsar=1,fps=30'
 
         filter_complex = (
             f"[0:v]{background_filter},zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':"
