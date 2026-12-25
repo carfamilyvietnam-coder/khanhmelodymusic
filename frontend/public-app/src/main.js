@@ -274,9 +274,11 @@ function renderExportDialog() {
       <h2>Xuất MP4: ${escapeHtml(song.title)}</h2>
       <p class="muted">Chọn một trong hai hình nền. Video ngắn tự lặp đến hết bài; chuyển động theo nhịp và sóng âm đồng bộ trực tiếp với bản nhạc.</p>
       <fieldset class="export-backgrounds">
-        <legend>Nền video</legend>
-        <label class="export-choice"><input type="radio" name="background_mode" value="default" checked /><span><strong>Nền mặc định KhanhMelody</strong><small>Đĩa than, màu sắc và sóng nhạc theo giao diện website</small></span></label>
-        <label class="export-choice"><input type="radio" name="background_mode" value="upload" /><span><strong>Dùng video của bạn</strong><small>${song.video_url ? 'Đang có video nền đã lưu; chọn tệp mới để thay thế' : 'Tải video nền lên thiết bị của bạn'}</small></span></label>
+        <legend>1. Chọn hình nền video</legend>
+        <input type="radio" name="background_mode" value="default" checked />
+        <input type="radio" name="background_mode" value="upload" />
+        <button class="background-option-button selected" type="button" data-action="choose-background" data-mode="default"><span class="background-option-icon">KM</span><span><strong>Nền mặc định KhanhMelody</strong><small>Đĩa than, màu sắc và sóng nhạc theo giao diện website</small></span></button>
+        <button class="background-option-button" type="button" data-action="choose-background" data-mode="upload"><span class="background-option-icon">▶</span><span><strong>${song.video_url ? 'Chọn video của bạn' : 'Tải video nền lên'}</strong><small>${song.video_url ? 'Dùng video đã lưu hoặc chọn tệp khác trên thiết bị' : 'Chọn video từ thiết bị để làm hình nền'}</small></span></button>
       </fieldset>
       <div id="export-default-preview" class="export-default-preview"><div class="preview-vinyl"><span>KM</span></div><div class="preview-equalizer"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><strong>Khanh<span>Melody</span></strong></div>
       <label class="file-field export-field" id="export-video-field" hidden>Chọn video nền<input id="export-video-file" name="video_file" type="file" accept=".mp4,.webm,.mov,video/*" /></label>
@@ -332,7 +334,7 @@ function renderAdminSongs() {
       <button class="primary-button" type="submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Đang tải lên…' : 'Tải lên và đăng bài'}</button>
     </form>
   </div>
-  <div class="admin-panel"><div class="panel-heading"><div><h2>Chuyển MP4 / TikTok</h2><p class="muted">Bước 1: chuyển bài hát sang video dọc. Bước 2: chọn một hành động rồi bấm Thực thi. Đăng TikTok luôn ở chế độ riêng tư.</p></div>
+  <div class="admin-panel"><div class="panel-heading"><div><h2>Tạo video đăng TikTok</h2><p class="muted">Đây là luồng TikTok riêng. Muốn chọn hình nền và xuất video nhạc, dùng nút “Chọn nền &amp; xuất MP4” trong danh sách bài hát bên dưới.</p></div>
     ${state.tiktokConnected
       ? `<span class="badge">${state.tiktokUsername ? `@${escapeHtml(state.tiktokUsername)}` : 'Đã kết nối TikTok'}</span>`
       : '<button class="quiet-button" data-action="tiktok-connect">Kết nối TikTok</button>'}
@@ -347,7 +349,7 @@ function renderAdminSongs() {
         <td>${escapeHtml(song.title)} — ${escapeHtml(song.artist)}</td>
         <td title="${escapeHtml(post?.error_message || '')}">${tiktokStatus(post)}${alreadyPosted ? `<br><button class="quiet-button" data-action="tiktok-status" data-id="${post.id}">Kiểm tra</button>` : ''}</td>
         <td>${needsConversion
-          ? `<button class="quiet-button" data-action="tiktok-convert" data-id="${song.id}" ${state.busy ? 'disabled' : ''}>Chuyển sang MP4</button>`
+          ? `<button class="quiet-button" data-action="tiktok-convert" data-id="${song.id}" ${state.busy ? 'disabled' : ''}>Tạo MP4 cho TikTok</button>`
           : canChooseAction ? `<label><input type="radio" name="tiktok-action-${song.id}" value="tiktok" data-song-id="${song.id}" ${action === 'tiktok' ? 'checked' : ''}> Đăng lên TikTok</label>
             <label><input type="radio" name="tiktok-action-${song.id}" value="download" data-song-id="${song.id}" ${action === 'download' ? 'checked' : ''}> Tải về thiết bị</label>`
             : alreadyPosted ? 'Không đăng trùng' : '—'}</td>
@@ -358,7 +360,7 @@ function renderAdminSongs() {
     }).join('')}</tbody></table></div>
   </div>
   <div class="admin-panel"><h2>Danh sách bài hát (${state.adminSongs.length})</h2>
-    ${state.adminSongs.length ? `<div class="table-wrap"><table><thead><tr><th>Bài hát</th><th>Ca sĩ</th><th>Giá</th><th>Lượt nghe</th><th>Lượt tải</th><th></th></tr></thead><tbody>${state.adminSongs.map((song) => `<tr><td>${escapeHtml(song.title)}</td><td>${escapeHtml(song.artist)}</td><td>${Number(song.price) ? money(PRICE) : 'Miễn phí'}</td><td>${Number(song.play_count || 0).toLocaleString('vi-VN')}</td><td>${Number(song.download_count || 0).toLocaleString('vi-VN')}</td><td><button class="primary-button" data-action="export-song" data-id="${song.id}" ${state.busy ? 'disabled' : ''}>Xuất MP4</button> <button class="danger-button" data-action="delete-song" data-id="${song.id}">Xóa</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Chưa có bài hát. Tải bài đầu tiên bằng biểu mẫu phía trên.</p>'}
+    ${state.adminSongs.length ? `<div class="table-wrap"><table><thead><tr><th>Bài hát</th><th>Ca sĩ</th><th>Giá</th><th>Lượt nghe</th><th>Lượt tải</th><th></th></tr></thead><tbody>${state.adminSongs.map((song) => `<tr><td>${escapeHtml(song.title)}</td><td>${escapeHtml(song.artist)}</td><td>${Number(song.price) ? money(PRICE) : 'Miễn phí'}</td><td>${Number(song.play_count || 0).toLocaleString('vi-VN')}</td><td>${Number(song.download_count || 0).toLocaleString('vi-VN')}</td><td><button class="primary-button" data-action="export-song" data-id="${song.id}" ${state.busy ? 'disabled' : ''}>Chọn nền &amp; xuất MP4</button> <button class="danger-button" data-action="delete-song" data-id="${song.id}">Xóa</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Chưa có bài hát. Tải bài đầu tiên bằng biểu mẫu phía trên.</p>'}
   </div>`
 }
 
@@ -834,6 +836,23 @@ async function handleClick(event) {
   } else if (action === 'close-export') {
     closeExportDialog()
     renderAdmin()
+  } else if (action === 'choose-background') {
+    const form = button.closest('#export-form')
+    const mode = button.dataset.mode
+    const radio = form?.querySelector(`input[name="background_mode"][value="${mode}"]`)
+    if (!form || !radio) return
+    radio.checked = true
+    form.querySelectorAll('.background-option-button').forEach((option) => {
+      option.classList.toggle('selected', option === button)
+    })
+    const upload = mode === 'upload'
+    form.querySelector('#export-default-preview').hidden = upload
+    form.querySelector('#export-video-field').hidden = !upload
+    const preview = form.querySelector('#export-video-preview')
+    preview.hidden = !upload || !state.exportPreviewUrl
+    const savedVideoNote = form.querySelector('#export-saved-video-note')
+    if (savedVideoNote) savedVideoNote.hidden = !upload || Boolean(state.exportPreviewUrl)
+    if (upload && !state.exportPreviewUrl) form.querySelector('#export-video-file').click()
   } else if (action === 'admin-tab') {
     state.adminTab = button.dataset.tab
     state.revenue = null

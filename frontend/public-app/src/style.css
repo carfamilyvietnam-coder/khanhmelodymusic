@@ -42,11 +42,14 @@
 .export-card input[type=file]{font-size:11px}
 .export-backgrounds{border:1px solid #ffffff18;border-radius:10px;padding:8px 13px 10px;margin:18px 0}
 .export-backgrounds legend{padding:0 6px;color:#f5c2d4;font-size:12px}
-.export-card .export-choice{display:flex;align-items:center;gap:12px;padding:12px;margin:7px 0;border:1px solid #ffffff20;border-radius:10px;cursor:pointer}
-.export-choice:has(input:checked){border-color:#f5a1bc;background:#f5a1bc0c}
-.export-choice span{display:flex;flex-direction:column;gap:4px}
-.export-choice strong{color:#f8f8fc;font-size:13px}
-.export-choice small{color:var(--muted);font-size:11px}
+.export-backgrounds input[type=radio]{position:absolute;opacity:0;pointer-events:none}
+.background-option-button{display:flex;width:100%;align-items:center;gap:12px;margin:8px 0;padding:13px;text-align:left;border:1px solid #ffffff20;border-radius:10px;background:#101118;color:#f8f8fc;cursor:pointer}
+.background-option-button:hover,.background-option-button.selected{border-color:#f5a1bc;background:#f5a1bc0c}
+.background-option-button span:last-child{display:flex;flex-direction:column;gap:4px}
+.background-option-button strong{font-size:13px}
+.background-option-button small{color:var(--muted);font-size:11px}
+.background-option-icon{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:9px;background:linear-gradient(135deg,#f0a0bb,#b59dff);color:#261a2a;font:800 13px Manrope}
+
 .export-default-preview{height:190px;position:relative;display:grid;place-items:center;overflow:hidden;border:1px solid #ffffff18;border-radius:12px;background:radial-gradient(ellipse at 75% 4%,#493365 0,transparent 60%),#101118}
 .export-default-preview>strong{position:absolute;left:20px;top:16px;font:800 16px Manrope,sans-serif;letter-spacing:-.6px}
 .export-default-preview>strong span{color:var(--pink)}
