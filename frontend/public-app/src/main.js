@@ -3,7 +3,7 @@ import './song-share.css'
 
 const isLocalAdminHost = ['localhost', '127.0.0.1'].includes(window.location.hostname)
 const API_BASE = isLocalAdminHost
-  ? 'http://127.0.0.1:8882/api'
+  ? 'http://127.0.0.1:8883/api'
   : (import.meta.env.VITE_API_BASE_URL || 'https://api.khanhmelodymussic.com/api')
 const STREAM_PUBLIC_URL = (import.meta.env.VITE_STREAM_PUBLIC_URL || 'https://pub-914b2d328ae64b248b1057dc9e8aad33.r2.dev').replace(/\/+$/, '')
 const STREAM_CATALOG_URL = STREAM_PUBLIC_URL ? `${STREAM_PUBLIC_URL}/catalog/songs.json` : ''
